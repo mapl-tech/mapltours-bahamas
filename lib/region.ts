@@ -1,0 +1,128 @@
+/**
+ * What makes this site MAPL Tours Bahamas, in one place.
+ *
+ * Built from the code of its sister site, MAPL Tours Dominican Republic (mapltoursdr.com at 83a3fd8, Dec 20 2026),
+ * which came from MAPL Tours Jamaica's. Anything that names the country, the brand, the domain or an account reads
+ * it from here, never a typed value (tests/unit/region.spec.ts).
+ *
+ * The clock is not here. Nassau changes its clocks twice a year, so no number on this site can be "the offset":
+ * lib/local-time asks the time-zone database for it, moment by moment.
+ *
+ * Pure constants, safe in the browser, the server and the emails.
+ */
+
+export const BRAND = 'MAPL Tours Bahamas'
+/** The country's name as its people and its government write it, article and capital: "in The Bahamas". */
+export const COUNTRY = 'The Bahamas'
+/** Its name before another noun: "your Bahamas trip", "a Bahamas airport ride". */
+export const COUNTRY_SHORT = 'Bahamas'
+export const COUNTRY_CODE = 'BS'
+/** Where every ride and tour runs: New Providence and Paradise Island, which guests call Nassau. */
+export const HOME_CITY = 'Nassau'
+/**
+ * The site's address. A stand-in until the owner registers a domain for this brand (GO-LIVE.md, step 1; the deploy
+ * guard refuses to publish before it is confirmed, lib/partner-status.json `domain`): the Dominican site ran for a
+ * week on a domain nobody had bought, and every sign-in and every email address pointed at nothing.
+ */
+export const SITE_HOST = 'mapltoursbahamas.com'
+export const SITE_ORIGIN = `https://${SITE_HOST}`
+/** The mailbox guests and partners write to. It has to exist before launch (GO-LIVE). */
+export const CONTACT_EMAIL = `contact@${SITE_HOST}`
+
+/** Nassau's zone in the time-zone database. Read through lib/local-time, which knows winter time from summer time. */
+export const TIME_ZONE = 'America/Nassau'
+/** How a trip's times are labelled wherever a guest might wonder whose clock they are on. */
+export const TIME_LABEL = 'Nassau time'
+
+/**
+ * The welcome discount code: the popup's code, the third cart reminder's and the prospect trip tips'. A stand-in
+ * until the owner names it, and it works only once a coupon of that code exists in this site's own database.
+ */
+export const WELCOME_CODE = 'BAHAMAS5'
+
+/** This site's own sign-in accounts (Supabase user ids in this site's database), whose clips are the brand's. None yet. */
+export const OWN_ACCOUNT_IDS: readonly string[] = []
+
+/**
+ * The brand's own social accounts, null until the owner opens them. The footer and the contact page show every
+ * platform's icon all the same, as on the sister site (owner, Dec 12 2026: "put the social media icons up even if we
+ * dont have links yet, just make them link to the social media platforms"): an account linked here replaces its
+ * platform's home page (components/Socials). Only an account here is the brand's own, so nothing else (structured
+ * data, llms.txt) may treat a platform's home page as one. Never MAPL Tours Jamaica's or Dominican Republic's.
+ */
+export const SOCIAL_LINKS: { instagram: string | null; tiktok: string | null; facebook: string | null; youtube: string | null } = {
+  instagram: null,
+  tiktok: null,
+  facebook: null,
+  youtube: null,
+}
+
+/** The brand's Tripadvisor listing, once the owner opens one. Until then the footer's "Find us on" is not drawn. */
+export const TRIPADVISOR_LISTING: string | null = null
+
+/** The brand's Google Business Profile on Google Maps, once the owner opens one. */
+export const GOOGLE_BUSINESS_PROFILE: string | null = null
+
+const SOCIAL_NAMES: Record<keyof typeof SOCIAL_LINKS, string> = { instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', youtube: 'YouTube' }
+
+/**
+ * Every profile that is the brand's own, by name: its social accounts that exist, then its Tripadvisor and Google
+ * listings. What the structured data says the business is the same as (lib/organization-ld sameAs), and where
+ * llms.txt says to find it. Empty until the first one is opened.
+ */
+export function brandProfiles(): { name: string; url: string }[] {
+  const socials = (Object.keys(SOCIAL_LINKS) as (keyof typeof SOCIAL_LINKS)[])
+    .flatMap((k) => { const url = SOCIAL_LINKS[k]; return url ? [{ name: SOCIAL_NAMES[k], url }] : [] })
+  const listings: { name: string; url: string | null }[] = [{ name: 'Tripadvisor', url: TRIPADVISOR_LISTING }, { name: 'Google Maps', url: GOOGLE_BUSINESS_PROFILE }]
+  return [...socials, ...listings.filter((l): l is { name: string; url: string } => !!l.url)]
+}
+
+/** Each platform's own home page: where its icon links until the brand's account is in SOCIAL_LINKS. */
+export const SOCIAL_PLATFORM_HOMES: Record<keyof typeof SOCIAL_LINKS, string> = {
+  instagram: 'https://www.instagram.com/',
+  tiktok: 'https://www.tiktok.com/',
+  facebook: 'https://www.facebook.com/',
+  youtube: 'https://www.youtube.com/',
+}
+
+/** The handle the brand will use on every platform, shown on its own clips. To be registered with the accounts. */
+export const SOCIAL_HANDLE = 'mapltoursbahamas'
+
+/**
+ * Features that lean on something this site does not have yet. The 5% popup's email goes out through a lead function
+ * of the site's own (LEAD_UPSTREAM_URL) and needs the welcome coupon in this site's database; until both exist it
+ * stays off, so no Bahamas guest lands on another site's list.
+ */
+export const FEATURES = {
+  couponPopup: false,
+  /**
+   * Whether the driver portal (/driver) shows tour bookings and lets a fleet manager change them
+   * (lib/driver-portal-data, lib/dispatch-change-server). On: one partner drives the rides and runs the tours. Turn it
+   * off if the two are ever different companies, because a tour guest's name, hotel and phone are then not the ride
+   * partner's business.
+   */
+  toursInDriverPortal: true,
+}
+
+/**
+ * The site's own Google sign-in client, public by nature. None yet, so every "Continue with Google" says it is not
+ * available (components/GoogleSignInButton) and guests sign in by email. Make one for this brand in Google Cloud and
+ * give its ID here and in Supabase (GO-LIVE.md). Never a sister site's: Google's window would name that site.
+ */
+export const GOOGLE_SIGN_IN_CLIENT_ID: string | null = null
+
+/**
+ * This site's own analytics accounts. None exists yet, so every one is null and components/Trackers loads no tag at
+ * all. Never put a sister site's ids here: its properties and ad audiences would fill with Bahamas visitors
+ * (tests/unit/region.spec.ts refuses them).
+ */
+export const ANALYTICS: { ga4: string | null; ga4InContainer: boolean; googleAds: string | null; metaPixel: string | null; hotjar: number | null; gtm: string | null } = {
+  ga4: null,
+  // True when the Tag Manager container below loads and configures ga4 itself: a second config would count every page
+  // view twice (components/Trackers).
+  ga4InContainer: false,
+  googleAds: null,
+  metaPixel: null,
+  hotjar: null,
+  gtm: null,
+}

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.mapltoursbahamas/booking",
+  "title": "MAPL Tours Bahamas",
+  "description": "Private airport rides in Nassau and on Paradise Island, plus private tours: prices, booking links",
+  "version": "1.0.0",
+  "websiteUrl": "https://mapltoursbahamas.com/connect",
+  "icons": [{ "src": "https://mapltoursbahamas.com/mcp/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] }],
+  "remotes": [{ "type": "streamable-http", "url": "https://mapltoursbahamas.com/mcp" }]
+}

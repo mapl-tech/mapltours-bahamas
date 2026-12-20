@@ -1,0 +1,422 @@
+{
+ "about": "Built by scripts/build-ride-card.mts; do not edit by hand. Rates: docs/partners/nassau-fares.json, SAMPLES until the partner confirms them (lib/partner-status.json).",
+ "sample": true,
+ "includedPassengers": 2,
+ "zones": [
+  {
+   "code": "NAS:paradise-island",
+   "airport": "NAS",
+   "area": "paradise-island",
+   "label": "Paradise Island",
+   "province": "Paradise Island",
+   "home": true,
+   "duration": "25–45 min from NAS",
+   "driveMin": 26,
+   "driveMaxMin": 45,
+   "baseRate": 50,
+   "extraPerPerson": 4
+  },
+  {
+   "code": "NAS:cable-beach",
+   "airport": "NAS",
+   "area": "cable-beach",
+   "label": "Cable Beach & Baha Mar",
+   "province": "Nassau",
+   "home": true,
+   "duration": "10–20 min from NAS",
+   "driveMin": 13,
+   "driveMaxMin": 20,
+   "baseRate": 22,
+   "extraPerPerson": 4
+  },
+  {
+   "code": "NAS:downtown",
+   "airport": "NAS",
+   "area": "downtown",
+   "label": "Downtown Nassau",
+   "province": "Nassau",
+   "home": true,
+   "duration": "20–30 min from NAS",
+   "driveMin": 18,
+   "driveMaxMin": 30,
+   "baseRate": 36,
+   "extraPerPerson": 4.4
+  },
+  {
+   "code": "NAS:cruise-port",
+   "airport": "NAS",
+   "area": "cruise-port",
+   "label": "Nassau Cruise Port",
+   "province": "Nassau",
+   "home": true,
+   "duration": "20–30 min from NAS",
+   "driveMin": 19,
+   "driveMaxMin": 30,
+   "baseRate": 39,
+   "extraPerPerson": 4.4
+  },
+  {
+   "code": "NAS:lyford-cay",
+   "airport": "NAS",
+   "area": "lyford-cay",
+   "label": "Lyford Cay & Love Beach",
+   "province": "Nassau",
+   "home": true,
+   "duration": "5–25 min from NAS",
+   "driveMin": 6,
+   "driveMaxMin": 25,
+   "baseRate": 29,
+   "extraPerPerson": 4.4
+  },
+  {
+   "code": "NAS:south-ocean",
+   "airport": "NAS",
+   "area": "south-ocean",
+   "label": "South Ocean & Albany",
+   "province": "Nassau",
+   "home": true,
+   "duration": "20–30 min from NAS",
+   "driveMin": 19,
+   "driveMaxMin": 30,
+   "baseRate": 35,
+   "extraPerPerson": 4.4
+  },
+  {
+   "code": "NAS:montagu",
+   "airport": "NAS",
+   "area": "montagu",
+   "label": "Montagu & Eastern Road",
+   "province": "Nassau",
+   "home": true,
+   "duration": "20–35 min from NAS",
+   "driveMin": 23,
+   "driveMaxMin": 35,
+   "baseRate": 47,
+   "extraPerPerson": 4.4
+  }
+ ],
+ "destinations": [
+  {
+   "id": "bay-view-suites-paradise-island",
+   "hotelId": "bay-view-suites-paradise-island",
+   "name": "Bay View Suites Paradise Island",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "comfort-suites-paradise-island",
+   "hotelId": "comfort-suites-paradise-island",
+   "name": "Comfort Suites Paradise Island",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "atlantis-harborside-resort",
+   "hotelId": "atlantis-harborside-resort",
+   "name": "Harborside Resort at Atlantis",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "paradise-island-beach-club",
+   "hotelId": "paradise-island-beach-club",
+   "name": "Paradise Island Beach Club",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "riu-palace-paradise-island",
+   "hotelId": "riu-palace-paradise-island",
+   "name": "Riu Palace Paradise Island",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "sunrise-beach-club",
+   "hotelId": "sunrise-beach-club",
+   "name": "Sunrise Beach Club & Villas",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "atlantis-the-coral",
+   "hotelId": "atlantis-the-coral",
+   "name": "The Coral at Atlantis",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "atlantis-the-cove",
+   "hotelId": "atlantis-the-cove",
+   "name": "The Cove at Atlantis",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "the-ocean-club-four-seasons",
+   "hotelId": "the-ocean-club-four-seasons",
+   "name": "The Ocean Club, A Four Seasons Resort",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "atlantis-the-reef",
+   "hotelId": "atlantis-the-reef",
+   "name": "The Reef at Atlantis",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "atlantis-the-royal",
+   "hotelId": "atlantis-the-royal",
+   "name": "The Royal at Atlantis",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "warwick-paradise-island",
+   "hotelId": "warwick-paradise-island",
+   "name": "Warwick Paradise Island",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "paradise-island-other",
+   "hotelId": null,
+   "name": "Other hotel or villa, Paradise Island",
+   "parish": "Paradise Island",
+   "zone": "NAS:paradise-island"
+  },
+  {
+   "id": "blue-water-resort",
+   "hotelId": "blue-water-resort",
+   "name": "Blue Water Resort at Guanahani Village",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "breezes-bahamas",
+   "hotelId": "breezes-bahamas",
+   "name": "Breezes Resort & Spa Bahamas",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "goldwynn-resort",
+   "hotelId": "goldwynn-resort",
+   "name": "Goldwynn Resort & Residences",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "grand-hyatt-baha-mar",
+   "hotelId": "grand-hyatt-baha-mar",
+   "name": "Grand Hyatt Baha Mar",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "rosewood-baha-mar",
+   "hotelId": "rosewood-baha-mar",
+   "name": "Rosewood Baha Mar",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "sandals-bahamas-nassau",
+   "hotelId": "sandals-bahamas-nassau",
+   "name": "Sandals Bahamas Nassau",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "sandyport-beach-resort",
+   "hotelId": "sandyport-beach-resort",
+   "name": "Sandyport Beach Resort",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "sls-baha-mar",
+   "hotelId": "sls-baha-mar",
+   "name": "SLS Baha Mar",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "westwind-club",
+   "hotelId": "westwind-club",
+   "name": "Westwind II Club",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "cable-beach-other",
+   "hotelId": null,
+   "name": "Other hotel or villa, Cable Beach & Baha Mar",
+   "parish": "Nassau",
+   "zone": "NAS:cable-beach"
+  },
+  {
+   "id": "british-colonial-nassau",
+   "hotelId": "british-colonial-nassau",
+   "name": "British Colonial Nassau",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "courtyard-nassau-downtown",
+   "hotelId": "courtyard-nassau-downtown",
+   "name": "Courtyard by Marriott Nassau Downtown/Junkanoo Beach",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "el-greco-hotel",
+   "hotelId": "el-greco-hotel",
+   "name": "El Greco Hotel",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "graycliff-hotel",
+   "hotelId": "graycliff-hotel",
+   "name": "Graycliff Hotel",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "holiday-inn-express-nassau",
+   "hotelId": "holiday-inn-express-nassau",
+   "name": "Holiday Inn Express & Suites Nassau",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "margaritaville-beach-resort",
+   "hotelId": "margaritaville-beach-resort",
+   "name": "Margaritaville Beach Resort Nassau",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "towne-hotel",
+   "hotelId": "towne-hotel",
+   "name": "Towne Hotel",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "downtown-other",
+   "hotelId": null,
+   "name": "Other hotel or villa, Downtown Nassau",
+   "parish": "Nassau",
+   "zone": "NAS:downtown"
+  },
+  {
+   "id": "nassau-cruise-port",
+   "hotelId": "nassau-cruise-port",
+   "name": "Nassau Cruise Port (Prince George Wharf)",
+   "parish": "Nassau",
+   "zone": "NAS:cruise-port"
+  },
+  {
+   "id": "a-stones-throw-away",
+   "hotelId": "a-stones-throw-away",
+   "name": "A Stone's Throw Away",
+   "parish": "Nassau",
+   "zone": "NAS:lyford-cay"
+  },
+  {
+   "id": "compass-point-beach-resort",
+   "hotelId": "compass-point-beach-resort",
+   "name": "Compass Point Beach Resort",
+   "parish": "Nassau",
+   "zone": "NAS:lyford-cay"
+  },
+  {
+   "id": "lyford-cay-club",
+   "hotelId": "lyford-cay-club",
+   "name": "Lyford Cay Club",
+   "parish": "Nassau",
+   "zone": "NAS:lyford-cay"
+  },
+  {
+   "id": "ocean-west-boutique-hotel",
+   "hotelId": "ocean-west-boutique-hotel",
+   "name": "Ocean West Boutique Hotel",
+   "parish": "Nassau",
+   "zone": "NAS:lyford-cay"
+  },
+  {
+   "id": "orange-hill-beach-inn",
+   "hotelId": "orange-hill-beach-inn",
+   "name": "Orange Hill Beach Inn",
+   "parish": "Nassau",
+   "zone": "NAS:lyford-cay"
+  },
+  {
+   "id": "the-island-house",
+   "hotelId": "the-island-house",
+   "name": "The Island House",
+   "parish": "Nassau",
+   "zone": "NAS:lyford-cay"
+  },
+  {
+   "id": "lyford-cay-other",
+   "hotelId": null,
+   "name": "Other hotel or villa, Lyford Cay & Love Beach",
+   "parish": "Nassau",
+   "zone": "NAS:lyford-cay"
+  },
+  {
+   "id": "albany-bahamas",
+   "hotelId": "albany-bahamas",
+   "name": "Albany",
+   "parish": "Nassau",
+   "zone": "NAS:south-ocean"
+  },
+  {
+   "id": "south-ocean-other",
+   "hotelId": null,
+   "name": "Other hotel or villa, South Ocean & Albany",
+   "parish": "Nassau",
+   "zone": "NAS:south-ocean"
+  },
+  {
+   "id": "montagu-beach-inn",
+   "hotelId": "montagu-beach-inn",
+   "name": "Montagu Beach Inn",
+   "parish": "Nassau",
+   "zone": "NAS:montagu"
+  },
+  {
+   "id": "nassau-harbour-club",
+   "hotelId": "nassau-harbour-club",
+   "name": "Nassau Harbour Club Hotel & Marina",
+   "parish": "Nassau",
+   "zone": "NAS:montagu"
+  },
+  {
+   "id": "red-carpet-inn",
+   "hotelId": "red-carpet-inn",
+   "name": "Red Carpet Inn",
+   "parish": "Nassau",
+   "zone": "NAS:montagu"
+  },
+  {
+   "id": "orchard-garden-hotel",
+   "hotelId": "orchard-garden-hotel",
+   "name": "The Orchard Garden Hotel",
+   "parish": "Nassau",
+   "zone": "NAS:montagu"
+  },
+  {
+   "id": "montagu-other",
+   "hotelId": null,
+   "name": "Other hotel or villa, Montagu & Eastern Road",
+   "parish": "Nassau",
+   "zone": "NAS:montagu"
+  }
+ ]
+}

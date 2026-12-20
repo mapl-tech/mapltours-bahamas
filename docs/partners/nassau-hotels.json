@@ -1,0 +1,431 @@
+{
+ "about": "The hotels on the ride card, by area. From the tourism board's member hotels (nassauparadiseisland.com/hotels-resorts) and the country's official hotel pages (bahamas.com/hotels), each looked up on Dec 20 2026; `page` is where. Points are OpenStreetMap features found by name (`src`), or the hotel's own page on bahamas.com where the map has none. `formerly` is an older name guests still use, and finds the same row.",
+ "credit": "© OpenStreetMap contributors, ODbL 1.0",
+ "leftOut": {
+  "Meliá Nassau Beach": "demolished; Baha Mar is building on its site for 2029 (The Nassau Guardian)",
+  "Club Land'Or": "its web address now belongs to someone else, so nobody can say it is open",
+  "The Beach at Atlantis": "not on the tourism board's list",
+  "Sivananda Yoga Retreat": "reached by boat, not by road"
+ },
+ "airport": {
+  "code": "NAS",
+  "lat": 25.04985,
+  "lon": -77.46736,
+  "osm": "way/714140840",
+  "name": "USA & International Arrival Terminal"
+ },
+ "areaPoints": [
+  {
+   "key": "paradise-island",
+   "lat": 25.08394,
+   "lon": -77.32127,
+   "osm": "node/3711179253",
+   "name": "Atlantis"
+  },
+  {
+   "key": "cable-beach",
+   "lat": 25.06975,
+   "lon": -77.39623,
+   "osm": "way/376479329",
+   "name": "Baha Mar"
+  },
+  {
+   "key": "downtown",
+   "lat": 25.07779,
+   "lon": -77.34048,
+   "osm": "relation/14900727",
+   "name": "Parliament Square"
+  },
+  {
+   "key": "cruise-port",
+   "lat": 25.07831,
+   "lon": -77.34046,
+   "osm": "way/234030479",
+   "name": "Rawson Square, at the cruise port's gate"
+  },
+  {
+   "key": "lyford-cay",
+   "lat": 25.04376,
+   "lon": -77.50538,
+   "osm": "way/370076341",
+   "name": "Old Fort Bay"
+  },
+  {
+   "key": "south-ocean",
+   "lat": 25.0091,
+   "lon": -77.50586,
+   "osm": "way/690985772",
+   "name": "Albany"
+  },
+  {
+   "key": "montagu",
+   "lat": 25.07366,
+   "lon": -77.30662,
+   "osm": "way/191808714",
+   "name": "Fort Montagu"
+  }
+ ],
+ "hotels": [
+  {
+   "id": "atlantis-the-royal",
+   "name": "The Royal at Atlantis",
+   "area": "paradise-island",
+   "lat": 25.08451,
+   "lon": -77.3235,
+   "src": "osm:way/116987486",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/the-royal-at-atlantis"
+  },
+  {
+   "id": "atlantis-the-coral",
+   "name": "The Coral at Atlantis",
+   "area": "paradise-island",
+   "lat": 25.08484,
+   "lon": -77.31971,
+   "src": "osm:relation/18778074",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/the-coral-at-atlantis"
+  },
+  {
+   "id": "atlantis-the-cove",
+   "name": "The Cove at Atlantis",
+   "area": "paradise-island",
+   "lat": 25.08647,
+   "lon": -77.32686,
+   "src": "osm:way/116987487",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/the-cove-at-atlantis"
+  },
+  {
+   "id": "atlantis-the-reef",
+   "name": "The Reef at Atlantis",
+   "area": "paradise-island",
+   "lat": 25.08537,
+   "lon": -77.32836,
+   "src": "osm:way/116987488",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/the-reef-residences"
+  },
+  {
+   "id": "atlantis-harborside-resort",
+   "name": "Harborside Resort at Atlantis",
+   "area": "paradise-island",
+   "lat": 25.08138,
+   "lon": -77.32245,
+   "src": "osm:way/367015723",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/harborside-resort-at-atlantis"
+  },
+  {
+   "id": "the-ocean-club-four-seasons",
+   "name": "The Ocean Club, A Four Seasons Resort",
+   "area": "paradise-island",
+   "lat": 25.0838,
+   "lon": -77.31135,
+   "src": "osm:node/6855666328",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/the-ocean-club-a-four-seasons-resort-bahamas",
+   "formerly": "One&Only Ocean Club"
+  },
+  {
+   "id": "riu-palace-paradise-island",
+   "name": "Riu Palace Paradise Island",
+   "area": "paradise-island",
+   "lat": 25.08459,
+   "lon": -77.31637,
+   "src": "osm:way/1445730346",
+   "page": "https://www.bahamas.com/hotels/hotel-riu-palace"
+  },
+  {
+   "id": "warwick-paradise-island",
+   "name": "Warwick Paradise Island",
+   "area": "paradise-island",
+   "lat": null,
+   "lon": null,
+   "src": null,
+   "page": "https://www.warwickhotels.com/warwick-paradise-island-bahamas"
+  },
+  {
+   "id": "comfort-suites-paradise-island",
+   "name": "Comfort Suites Paradise Island",
+   "area": "paradise-island",
+   "lat": 25.08239,
+   "lon": -77.31767,
+   "src": "osm:way/366991076",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/comfort-suites-paradise-island"
+  },
+  {
+   "id": "bay-view-suites-paradise-island",
+   "name": "Bay View Suites Paradise Island",
+   "area": "paradise-island",
+   "lat": 25.08009,
+   "lon": -77.31495,
+   "src": "osm:way/367173721",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/bay-view-suites-paradise-island-bahamas",
+   "formerly": "Best Western Bay View Suites"
+  },
+  {
+   "id": "paradise-island-beach-club",
+   "name": "Paradise Island Beach Club",
+   "area": "paradise-island",
+   "lat": 25.08366,
+   "lon": -77.30748,
+   "src": "osm:node/6713259189",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/paradise-island-beach-club"
+  },
+  {
+   "id": "sunrise-beach-club",
+   "name": "Sunrise Beach Club & Villas",
+   "area": "paradise-island",
+   "lat": 25.083916,
+   "lon": -77.31413,
+   "src": "bahamas.com",
+   "page": "https://www.bahamas.com/hotels/sunrise-beach-club-villas"
+  },
+  {
+   "id": "grand-hyatt-baha-mar",
+   "name": "Grand Hyatt Baha Mar",
+   "area": "cable-beach",
+   "lat": 25.07061,
+   "lon": -77.39749,
+   "src": "osm:way/376479321",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/grand-hyatt-baha-mar"
+  },
+  {
+   "id": "sls-baha-mar",
+   "name": "SLS Baha Mar",
+   "area": "cable-beach",
+   "lat": 25.07187,
+   "lon": -77.39744,
+   "src": "osm:way/227703990",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/sls-baha-mar"
+  },
+  {
+   "id": "rosewood-baha-mar",
+   "name": "Rosewood Baha Mar",
+   "area": "cable-beach",
+   "lat": 25.07084,
+   "lon": -77.39517,
+   "src": "osm:way/376479339",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/rosewood-baha-mar"
+  },
+  {
+   "id": "sandals-bahamas-nassau",
+   "name": "Sandals Bahamas Nassau",
+   "area": "cable-beach",
+   "lat": 25.07721,
+   "lon": -77.41025,
+   "src": "osm:way/302568524",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/sandals-bahamas-nassau-all-inclusive",
+   "formerly": "Sandals Royal Bahamian"
+  },
+  {
+   "id": "breezes-bahamas",
+   "name": "Breezes Resort & Spa Bahamas",
+   "area": "cable-beach",
+   "lat": 25.07061,
+   "lon": -77.39284,
+   "src": "osm:way/376479352",
+   "page": "https://www.bahamas.com/hotels/breezes-bahamas",
+   "formerly": "SuperClubs Breezes"
+  },
+  {
+   "id": "goldwynn-resort",
+   "name": "Goldwynn Resort & Residences",
+   "area": "cable-beach",
+   "lat": 25.07059,
+   "lon": -77.38454,
+   "src": "osm:way/1311507099",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/goldwynn-resort-residences"
+  },
+  {
+   "id": "blue-water-resort",
+   "name": "Blue Water Resort at Guanahani Village",
+   "area": "cable-beach",
+   "lat": 25.07719,
+   "lon": -77.4053,
+   "src": "osm:way/302746966"
+  },
+  {
+   "id": "westwind-club",
+   "name": "Westwind II Club",
+   "area": "cable-beach",
+   "lat": 25.07524,
+   "lon": -77.4016,
+   "src": "osm:way/302764415"
+  },
+  {
+   "id": "sandyport-beach-resort",
+   "name": "Sandyport Beach Resort",
+   "area": "cable-beach",
+   "lat": 25.07502,
+   "lon": -77.42919,
+   "src": "osm:relation/13328791",
+   "page": "https://www.bahamas.com/hotels/sandyport-beach-resort"
+  },
+  {
+   "id": "british-colonial-nassau",
+   "name": "British Colonial Nassau",
+   "area": "downtown",
+   "lat": 25.07822,
+   "lon": -77.34571,
+   "src": "osm:way/234030595",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/british-colonial-nassau",
+   "formerly": "British Colonial Hilton"
+  },
+  {
+   "id": "margaritaville-beach-resort",
+   "name": "Margaritaville Beach Resort Nassau",
+   "area": "downtown",
+   "lat": 25.07896,
+   "lon": -77.34749,
+   "src": "osm:way/1052002842",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/margaritaville-beach-resort-nassau-bahamas",
+   "formerly": "The Pointe"
+  },
+  {
+   "id": "courtyard-nassau-downtown",
+   "name": "Courtyard by Marriott Nassau Downtown/Junkanoo Beach",
+   "area": "downtown",
+   "lat": 25.07792,
+   "lon": -77.35087,
+   "src": "osm:way/817573432",
+   "page": "https://www.bahamas.com/hotels/the-courtyard-marriott"
+  },
+  {
+   "id": "graycliff-hotel",
+   "name": "Graycliff Hotel",
+   "area": "downtown",
+   "lat": 25.07547,
+   "lon": -77.3464,
+   "src": "osm:way/431325895",
+   "page": "https://www.nassauparadiseisland.com/hotels-resorts/graycliff-hotel"
+  },
+  {
+   "id": "holiday-inn-express-nassau",
+   "name": "Holiday Inn Express & Suites Nassau",
+   "area": "downtown",
+   "lat": 25.07843,
+   "lon": -77.35004,
+   "src": "bahamas.com",
+   "page": "https://www.bahamas.com/hotels/holiday-inn-express-and-suites"
+  },
+  {
+   "id": "el-greco-hotel",
+   "name": "El Greco Hotel",
+   "area": "downtown",
+   "lat": 25.07825,
+   "lon": -77.34944,
+   "src": "bahamas.com",
+   "page": "https://www.bahamas.com/hotels/el-greco-resort"
+  },
+  {
+   "id": "towne-hotel",
+   "name": "Towne Hotel",
+   "area": "downtown",
+   "lat": 25.07692,
+   "lon": -77.34465,
+   "src": "osm:node/2916562353",
+   "page": "https://www.bahamas.com/hotels/towne-hotel"
+  },
+  {
+   "id": "nassau-cruise-port",
+   "name": "Nassau Cruise Port (Prince George Wharf)",
+   "area": "cruise-port",
+   "lat": 25.07831,
+   "lon": -77.34046,
+   "src": "osm:way/234030479",
+   "page": "https://nassaucruiseport.com/"
+  },
+  {
+   "id": "compass-point-beach-resort",
+   "name": "Compass Point Beach Resort",
+   "area": "lyford-cay",
+   "lat": 25.06428,
+   "lon": -77.48005,
+   "src": "osm:way/408948008",
+   "page": "https://www.bahamas.com/hotels/compass-point-beach-resort"
+  },
+  {
+   "id": "a-stones-throw-away",
+   "name": "A Stone's Throw Away",
+   "area": "lyford-cay",
+   "lat": 25.06367,
+   "lon": -77.47395,
+   "src": "osm:node/12685353202",
+   "page": "https://www.bahamas.com/hotels/a-stones-throw-away"
+  },
+  {
+   "id": "orange-hill-beach-inn",
+   "name": "Orange Hill Beach Inn",
+   "area": "lyford-cay",
+   "lat": 25.06571,
+   "lon": -77.45679,
+   "src": "osm:way/370127124",
+   "page": "https://www.bahamas.com/hotels/orange-hill-beach-inn"
+  },
+  {
+   "id": "ocean-west-boutique-hotel",
+   "name": "Ocean West Boutique Hotel",
+   "area": "lyford-cay",
+   "lat": 25.06819,
+   "lon": -77.44368,
+   "src": "osm:node/4362170608",
+   "page": "https://www.bahamas.com/hotels/ocean-west-boutique-hotel"
+  },
+  {
+   "id": "the-island-house",
+   "name": "The Island House",
+   "area": "lyford-cay",
+   "lat": 25.03873,
+   "lon": -77.50419,
+   "src": "osm:node/4457857589",
+   "page": "https://www.bahamas.com/hotels/the-island-house"
+  },
+  {
+   "id": "lyford-cay-club",
+   "name": "Lyford Cay Club",
+   "area": "lyford-cay",
+   "lat": 25.02493,
+   "lon": -77.53314,
+   "src": "osm:relation/9123406",
+   "page": "https://www.lyfordcay.com/"
+  },
+  {
+   "id": "albany-bahamas",
+   "name": "Albany",
+   "area": "south-ocean",
+   "lat": 25.0091,
+   "lon": -77.50586,
+   "src": "osm:way/690985772",
+   "page": "https://www.albanybahamas.com/"
+  },
+  {
+   "id": "nassau-harbour-club",
+   "name": "Nassau Harbour Club Hotel & Marina",
+   "area": "montagu",
+   "lat": 25.07432,
+   "lon": -77.313,
+   "src": "osm:way/444970089",
+   "page": "https://www.bahamas.com/hotels/nassau-harbour-club-hotel--marina"
+  },
+  {
+   "id": "orchard-garden-hotel",
+   "name": "The Orchard Garden Hotel",
+   "area": "montagu",
+   "lat": 25.06734,
+   "lon": -77.30993,
+   "src": "osm:way/376170874"
+  },
+  {
+   "id": "montagu-beach-inn",
+   "name": "Montagu Beach Inn",
+   "area": "montagu",
+   "lat": 25.06937,
+   "lon": -77.30847,
+   "src": "osm:way/376165428"
+  },
+  {
+   "id": "red-carpet-inn",
+   "name": "Red Carpet Inn",
+   "area": "montagu",
+   "lat": 25.0729,
+   "lon": -77.31236,
+   "src": "osm:way/367158968"
+  }
+ ]
+}

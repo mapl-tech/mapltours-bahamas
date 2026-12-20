@@ -1,0 +1,156 @@
+{
+ "note": "Our own words for each tour, written from the facts on the partner's pages and from the sights' own (never his sentences). What he has not told us is not claimed: no WiFi, no water, no guide's languages, no entry fees included. Checked Dec 20 2026: the Queen's Staircase is open (restored April 2024, a waterfall at its foot); Fort Fincastle and the water tower above it have been closed for rebuilding since March 2025; Fort Charlotte is open and charges a small entry fee; Ardastra Gardens gives its show times itself (11:30 am and 1:30 pm on its site, not the 10:30 am on the partner's). Sources: caribjournal.com Jul 21 2026, thenassauguardian.com, ardastra.com/animal-interactions, bahamas.com.",
+ "common": {
+  "fromHotel": "Pickup at hotels and villas in Nassau, on Cable Beach and on Paradise Island, at Nassau airport (NAS), and at the Nassau Cruise Port.",
+  "cruise": "Coming in on a cruise ship? Put your ship and its all-aboard time in the note when you book, and your driver plans the time around it.",
+  "meetingPoint": "Hotel or cruise port pickup"
+ },
+ "tours": [
+  {
+   "id": 201,
+   "url": "https://www.jermainestaxiandtours.com/home",
+   "title": "Nassau Sightseeing Tour",
+   "destination": "Nassau",
+   "province": "New Providence",
+   "seoTitle": "Private Nassau Sightseeing Tour, Hotel or Cruise Pickup",
+   "seoLead": "The Queen's Staircase, Fort Charlotte and old Nassau with a local driver.",
+   "category": "Culture",
+   "emoji": "🏛️",
+   "duration": "2 hrs",
+   "durationNote": "The partner: approximately 2 hours",
+   "description": "Two hours around Nassau with your own driver: the Queen's Staircase, Fort Charlotte, Parliament Square and the old town, then the sea road to Cable Beach or the bridge to Paradise Island.",
+   "tags": [
+    "City Tour",
+    "Queen's Staircase",
+    "Fort Charlotte"
+   ],
+   "highlights": [
+    "The Queen's Staircase, cut by hand from solid limestone in the 1790s",
+    "Fort Charlotte, on its hill above the harbor and the lighthouse",
+    "Parliament Square's pink buildings, Government House and the Straw Market",
+    "Cable Beach by the sea road, or over the bridge to Paradise Island"
+   ],
+   "about": "Nassau is small enough to see well in two hours, when somebody who lives there is driving. Your driver picks you up and you set off in your own vehicle, with nobody else on board. Most guests want the Queen's Staircase first: a deep, green passage with a waterfall at its foot, its steps cut by hand from solid limestone by enslaved Africans in 1793 and 1794. Then there is Fort Charlotte above the harbor, the pink buildings of Parliament Square, Government House on its hill, and the Straw Market on Bay Street. With the old town done, follow the sea west to Cable Beach, or cross the bridge for a look at Paradise Island and Atlantis. Tell your driver what you most want to see and how long you would like at each place, and the two hours are planned around it.",
+   "fitness": "Easy. The Queen's Staircase is 65 steps, and you can see it from the bottom.",
+   "included": [
+    "Hotel or cruise port pickup",
+    "Private car or van",
+    "A local driver who shows you the sights",
+    "Drop-off where we picked you up",
+    "The Paradise Island bridge toll"
+   ],
+   "notIncluded": [
+    "Entry fees where a sight charges one, such as Fort Charlotte",
+    "Food and drinks",
+    "A tip for your driver"
+   ],
+   "bring": [
+    "Comfortable shoes",
+    "Sunscreen and a hat",
+    "Cash for entry fees, crafts and snacks"
+   ],
+   "additionalInfo": [
+    "@cruise",
+    "One price covers your group of up to five. Each guest after that adds a little.",
+    "Fort Fincastle and the water tower above the staircase are closed for rebuilding, so the tour sees them from outside."
+   ]
+  },
+  {
+   "id": 202,
+   "url": "https://www.jermainestaxiandtours.com/home",
+   "title": "Nassau Tour with Flamingos & Fish Fry",
+   "destination": "Nassau",
+   "province": "New Providence",
+   "seoTitle": "Nassau Tour with Marching Flamingos and Fish Fry Lunch",
+   "seoLead": "The marching flamingos, lunch at the Fish Fry and old Nassau in one easy day.",
+   "category": "Food",
+   "emoji": "🦩",
+   "duration": "5 hrs",
+   "durationNote": "The partner: up to 4 to 5 hours",
+   "description": "The marching flamingos at Ardastra Gardens, lunch at the Fish Fry on Arawak Cay, and the sights of old Nassau in between, with your own driver and no hurry.",
+   "tags": [
+    "Flamingos",
+    "Fish Fry",
+    "City Tour"
+   ],
+   "highlights": [
+    "The marching flamingos at Ardastra Gardens",
+    "Lunch at the Fish Fry on Arawak Cay, where Nassau eats",
+    "The Queen's Staircase, Fort Charlotte and Parliament Square",
+    "Four to five hours, at your own pace"
+   ],
+   "about": "This is the longer day out: the sights of old Nassau, and time for two things you will not find anywhere else. At Ardastra Gardens, the country's own zoo and conservation center, a flock of Caribbean flamingos, the national bird, marches for its visitors. The gardens set the show times, two or three a day at the last count, and your driver plans the route so that you are there for one. Lunch is at the Fish Fry on Arawak Cay, a row of painted stalls and small restaurants by the water, where people come for cracked conch, conch salad made in front of you, fried snapper and peas and rice. You choose the place and pay for what you eat. Around those come the Queen's Staircase, Fort Charlotte, the pink buildings of Parliament Square and the sea road. Allow four to five hours.",
+   "fitness": "Easy, with a little walking at each stop.",
+   "included": [
+    "Hotel or cruise port pickup",
+    "Private car or van",
+    "A local driver who shows you the sights",
+    "Drop-off where we picked you up",
+    "The Paradise Island bridge toll"
+   ],
+   "notIncluded": [
+    "Entry to Ardastra Gardens and to Fort Charlotte, paid at the gate",
+    "Lunch at the Fish Fry",
+    "A tip for your driver"
+   ],
+   "bring": [
+    "Comfortable shoes",
+    "Sunscreen and a hat",
+    "Cash or a card for lunch and entry fees"
+   ],
+   "additionalInfo": [
+    "@cruise",
+    "One price covers your group of up to seven. Each guest after that adds a little.",
+    "Ardastra Gardens sets its own show times and closing days, and they change. If a show is off, your driver offers another stop."
+   ]
+  },
+  {
+   "id": 203,
+   "url": "https://www.jermainestaxiandtours.com/taxi_fares",
+   "title": "Private Driver for Half a Day",
+   "destination": "Nassau",
+   "province": "New Providence",
+   "seoTitle": "Private Driver in Nassau for Half a Day, One Flat Price",
+   "seoLead": "Four hours with your own driver: beaches, shops, lunch, wherever you like.",
+   "category": "Culture",
+   "emoji": "🏖️",
+   "duration": "4 hrs",
+   "durationNote": "Four of the partner's hours",
+   "description": "Four hours with your own driver and vehicle. Beaches, shopping, lunch, a rum distillery, or a little of each: you choose the stops and your driver waits at every one.",
+   "tags": [
+    "Private Driver",
+    "Beaches",
+    "Your Own Plan"
+   ],
+   "highlights": [
+    "Your own driver and vehicle for four hours",
+    "You choose the stops, and can change your mind on the way",
+    "Beaches from Love Beach in the west to Cabbage Beach on Paradise Island",
+    "One price for up to seven of you, waiting time included"
+   ],
+   "about": "Some days do not fit a tour. With a driver for four hours you make your own: Love Beach in the morning and the shops on Bay Street after, lunch by the water, a tasting at a rum distillery, the galleries, a supermarket run for the villa, or three beaches in a row. Your driver takes you from one place to the next, waits while you are there, and can tell you which beach is calm today and where people who live here eat. One price covers the vehicle and the driver for the whole four hours, for up to seven of you. Entry fees, food and drinks are your own.",
+   "included": [
+    "Hotel or cruise port pickup",
+    "Private car or van",
+    "Four hours with a local driver",
+    "Waiting time at every stop",
+    "Drop-off where we picked you up",
+    "The Paradise Island bridge toll"
+   ],
+   "notIncluded": [
+    "Entry fees, day passes and beach chairs",
+    "Food and drinks",
+    "A tip for your driver"
+   ],
+   "bring": [
+    "Swimwear and a towel",
+    "Sunscreen and a hat",
+    "A rough idea of where you would like to go"
+   ],
+   "additionalInfo": [
+    "@cruise",
+    "The four hours start at your pickup and end at your drop-off."
+   ]
+  }
+ ]
+}

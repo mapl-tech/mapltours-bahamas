@@ -1,0 +1,70 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env*.local
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+.env.local
+
+# playwright test runner output
+test-results/
+playwright-report/
+
+# ad-hoc playwright audit scaffolding (not part of the test suite)
+playwright-*.mjs
+playwright-shots/
+audit-findings.json
+image-audit.json
+playwright-findings.json
+design-shots/
+scripts/shots.mjs
+.ga-service-account.json
+
+# Saved-webpage scrapes (not source assets)
+*_files/
+*Google Search*
+
+# Source footage and stills from the operator. These are working files, not
+# site assets: what the site serves lives in public/media, already optimised.
+# Committing the raw folder pushes tens of MB of duplicates through git.
+/Images/
+.next-verify
+
+# Local DB backups — contain customer PII, never commit
+.backup-*.json
+
+# Customer correspondence drafts — contain real email addresses
+emails/drafts/
+
+# browser MCP output (screenshots, traces, sessions)
+.playwright-mcp/

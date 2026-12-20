@@ -1,0 +1,59 @@
+{
+ "note": "The tours we sell online from Jermaine's Taxi & Tours, each with our id, where his page offers it, and how its price comes from his (docs/partners/jermaine-site.json, read Dec 20 2026). The ids are fresh (201 on), so nothing stored against a sister site's tours can attach to them. Every tour is private: one price for the guest's own party of up to `tierMax`, and `extraPerPerson`, his per-person rate, for each guest after. scripts/build-tour-catalogue.mts writes lib/catalogue.ts from this and the copy file. The rates are samples until he confirms them (lib/partner-status.json).",
+ "tours": [
+  {
+   "id": 201,
+   "url": "https://www.jermainestaxiandtours.com/home",
+   "name": "Regular sightseeing tour",
+   "zone": "nassau",
+   "mode": "group",
+   "rateUsd": 150,
+   "tierMax": 5,
+   "extraPerPerson": 30,
+   "priceText": "\"$30.00 per person for 5 or more customers\", about 2 hours",
+   "basis": "His rate for five is 5 x $30 = $150, the least he publishes for a tour, so a party of one to five pays it; each guest after five adds his $30.",
+   "photo": "queens-staircase-gorge.webp",
+   "photoPosition": "58% 50%",
+   "storyPhoto": "parliament-building-nassau.webp",
+   "storyPosition": "50% 50%",
+   "video": "/media/partners/natalie-travel-and-music/shorts/queens-staircase-and-falls.mp4",
+   "videoWhy": "The Queen's Staircase is the stop guests ask for first: its steps between the limestone walls, then the waterfall beside them, in one take."
+  },
+  {
+   "id": 202,
+   "url": "https://www.jermainestaxiandtours.com/home",
+   "name": "Combination tour",
+   "zone": "nassau",
+   "mode": "group",
+   "rateUsd": 250,
+   "tierMax": 7,
+   "extraPerPerson": 30,
+   "priceText": "no price of its own on his page; \"about $50 per hour\" for a car or small van, 4 to 5 hours",
+   "basis": "Five hours at his $50 an hour = $250 for the van, up to seven guests; each guest after seven adds his $30. A party of seven who took this tour with the Fish Fry in January 2015 paid $36 each (their Tripadvisor review), $252 in all, so it is his going rate and more than his standard tour's.",
+   "photo": "marching-flamingos-ardastra.webp",
+   "photoPosition": "40% 50%",
+   "storyPhoto": "flamingo-head-ardastra.webp",
+   "storyPosition": "50% 50%",
+   "video": "/media/partners/adventures-for-two/shorts/marching-flamingos.mp4",
+   "videoWhy": "The march itself, which the tour is timed for, at Ardastra Gardens, in one take."
+  },
+  {
+   "id": 203,
+   "url": "https://www.jermainestaxiandtours.com/taxi_fares",
+   "name": "Car or small van by the hour",
+   "zone": "nassau",
+   "mode": "group",
+   "rateUsd": 200,
+   "tierMax": 7,
+   "extraPerPerson": 30,
+   "priceText": "\"You also can hire a car or small van for about $50 per hour.\"",
+   "basis": "Four hours at his $50 an hour = $200 for the vehicle, up to seven guests. (The government's maximum for an hour is $60.50 for a small cab and $77 for a larger one, S.I. 15 of 2024.)",
+   "photo": "jaws-beach-old-pilings.webp",
+   "photoPosition": "52% 50%",
+   "storyPhoto": "paradise-island-white-cove.webp",
+   "storyPosition": "50% 50%",
+   "video": "/media/partners/pixabay/shorts/west-bay-street-beach.mp4",
+   "videoWhy": "West Bay Street from the air, the sea road a driver takes west, with the beaches a guest may ask to stop at."
+  }
+ ]
+}

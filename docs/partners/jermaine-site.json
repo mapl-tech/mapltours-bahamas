@@ -1,0 +1,106 @@
+{
+ "about": "Jermaine's Taxi & Tours, Nassau, as read on its own site on Dec 20 2026. Every price on this site starts here. `text` is verbatim, mistakes included; our own words are in jermaine-catalogue-copy.json, never these sentences.",
+ "site": "https://www.jermainestaxiandtours.com/",
+ "readOn": "2026-12-20",
+ "pages": [
+  "/home",
+  "/taxi_fares",
+  "/about_the_bahamas",
+  "/travel_info",
+  "/feedback"
+ ],
+ "business": {
+  "name": "Jermaine's Taxi & Tours",
+  "place": "Nassau, New Providence, The Bahamas",
+  "phone": "+1 242 425 1789",
+  "email": "info@jermainestaxiandtours.com",
+  "postal": "PO Box SB52374, Nassau, Bahamas",
+  "tripadvisor": "https://www.tripadvisor.com/Attraction_Review-g147416-d2205767-Reviews-Jermaine_s_taxi_and_tours-Nassau_New_Providence_Island_Bahamas.html"
+ },
+ "rides": {
+  "text": "All of the taxi fares are in accordance with the ministry of public works and transport. The zone rates from the airport to Paradise Island Atlantis for the conveyance of the first 2 passengers it's $48 + $2.00 for the bridge toll. Each additional passengers is $4.00 per person. Example: 4 passengers from the airport who are going to Atlantis, the fare would be $48.00 for the first two passengers & $8.00 for the additional 2 + $2.00 for the bridge toll. =$62.00 dollars. The zone rates for the Cable Beach area also which is $22.00 for the conveyance of the first two passengers and each additional passenger is $4.00 per person. Example: 4 passengers from the airport who are going to cable beach, the fare would be $22.00 +8= $34.00. You are also entitled to 2 carry on luggage per passengers. Each additional piece is $2.00 per Lugage& for golf bags is $1.75 each.",
+  "quoted": [
+   {
+    "to": "Paradise Island",
+    "firstTwo": 48,
+    "bridgeToll": 2,
+    "eachExtra": 4,
+    "workedExample": {
+     "passengers": 4,
+     "says": 62,
+     "addsUpTo": 58
+    }
+   },
+   {
+    "to": "Cable Beach",
+    "firstTwo": 22,
+    "bridgeToll": 0,
+    "eachExtra": 4,
+    "workedExample": {
+     "passengers": 4,
+     "says": 34,
+     "addsUpTo": 30
+    }
+   }
+  ],
+  "luggage": {
+   "included": "2 carry-on pieces per passenger",
+   "eachExtraPiece": 2,
+   "golfBag": 1.75
+  },
+  "chart": {
+   "page": "/taxi_fares",
+   "title": "Ministry of Transport, Aviation and Local Government. Zoned Taxicab Fares for Nassau / New Providence (as of Dec 2004)",
+   "fromAirport": {
+    "Lyford Cay": 15,
+    "South Ocean Beach": 17,
+    "Cable Beach": 15,
+    "Downtown": 22,
+    "Paradise Island": 27,
+    "Montague Shores": 29,
+    "Prince George Dock": 22
+   },
+   "eachExtra": 3,
+   "bridgeToll": 1,
+   "note": "A copy of the government's 2004 table. The fares he quotes on his home page (Paradise Island $48, Cable Beach $22) have moved on from it."
+  },
+  "hourly": {
+   "text": "You also can hire a car or small van for about $50 per hour.",
+   "page": "/taxi_fares",
+   "perHour": 50
+  }
+ },
+ "tours": {
+  "text": "Tour Rates. $30.00 per person for 5 or more customers. Discounts of $5.00 off to person who use my services for round trips to & from the airport. The tours are approximately 2 hours for a regular sightseeing tour. If you would like a combination tour which we stop at the fish fry for lunch & visit the ardastra gardens marching flamingo show which strats at 10:30am it can last up to 4 to 5 hours.",
+  "perPerson": 30,
+  "fromPartyOf": 5,
+  "discountPerPersonWithRoundTrip": 5,
+  "kinds": [
+   {
+    "name": "Regular sightseeing tour",
+    "hours": "approximately 2"
+   },
+   {
+    "name": "Combination tour",
+    "hours": "up to 4 to 5",
+    "stops": [
+     "Lunch at the Fish Fry (Arawak Cay)",
+     "The marching flamingo show at Ardastra Gardens"
+    ]
+   }
+  ]
+ },
+ "describes": "Private taxi service and tours for the leisure and business traveller, with certified and authorised drivers; the sights he names are Cable Beach, Paradise Island and Atlantis.",
+ "questions": [
+  "Cable Beach: his page says $22 for two, but the government's fare has been $29 since March 2024. Which does he charge today?",
+  "His two worked examples come to $4 more than his own rates ($62 against $58, $34 against $30). Is each extra passenger $4, or $6?",
+  "What he charges to Downtown, the cruise port, Lyford Cay, South Ocean and Montagu: his chart is from 2004, so the card uses the government's 2024 fares.",
+  "A tour for fewer than five people: his page prices five or more only. The card charges the price of five.",
+  "The longer tour (Fish Fry and flamingos): his page gives no separate price. The card uses his $50 an hour for five hours.",
+  "Whether entry to Ardastra Gardens and the fort, and the lunch, are in his tour price. The site says they are not.",
+  "Which places the two-hour tour stops at, and whether guests may choose.",
+  "His vehicles: how many guests and bags each takes, child seats, and whether there is WiFi or water on board. The site claims none of these.",
+  "Where he waits at the airport, and whether he holds a name sign.",
+  "Whether his $5 a person off a tour, for guests who also book the round trip, should be offered here."
+ ]
+}

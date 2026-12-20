@@ -1,0 +1,51 @@
+{
+  "name": "mapl-tours-bahamas",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "prebuild": "node scripts/check-partner-media.mjs && node scripts/snapshot-tour-rates.mjs",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test:unit": "vitest run",
+    "verify:places": "node scripts/verify-google-places.mjs",
+    "sync:places": "node scripts/sync-google-places.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.2.0",
+    "@react-email/components": "^1.0.12",
+    "@react-email/render": "^2.0.6",
+    "@stripe/react-stripe-js": "^6.1.0",
+    "@stripe/stripe-js": "^9.1.0",
+    "@supabase/ssr": "^0.10.2",
+    "@supabase/supabase-js": "^2.103.0",
+    "clsx": "^2.1.1",
+    "framer-motion": "^11.18.2",
+    "jose": "^6.2.12",
+    "lucide-react": "^1.8.0",
+    "next": "14.2.35",
+    "react": "^18",
+    "react-dom": "^18",
+    "resend": "^6.11.0",
+    "server-only": "^0.0.1",
+    "sharp": "^0.35.6",
+    "stripe": "^22.0.1",
+    "zustand": "^4.5.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.2.0",
+    "@netlify/plugin-nextjs": "^5.15.9",
+    "@playwright/test": "^1.59.1",
+    "@types/node": "^20",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "@vitejs/plugin-react": "^6.0.5",
+    "eslint": "^8",
+    "eslint-config-next": "14.2.35",
+    "postcss": "^8",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5",
+    "vitest": "^4.1.10"
+  }
+}

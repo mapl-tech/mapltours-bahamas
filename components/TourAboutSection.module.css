@@ -1,0 +1,97 @@
+/* "About this tour" (components/TourAboutSection) on the tour's own reel card, inside a closed <details> whose
+   summary is the card's "What's included" line (components/ExperienceDetail). With the page's script running, that
+   line opens the details dialog instead, so this box is seen only without scripts: a dark panel over the video,
+   scrolling inside itself and never past the card. */
+.section {
+  position: relative;
+  /* Phones keep the title, the price row and the top controls in view around it (measured at 390x844). */
+  max-height: min(40dvh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 6px 0 12px;
+  padding: 16px 18px 20px;
+  border-radius: 18px;
+  background: rgba(0, 18, 41, 0.95);
+  border: 1px solid rgba(95, 211, 224, 0.22);
+  color: #ffffff;
+  font-family: var(--font-dm-sans);
+  text-align: left;
+  cursor: auto;
+}
+@media (min-width: 768px) {
+  .section { max-height: min(50dvh, 560px); }
+}
+.section a { color: #ffffff; text-decoration: underline; text-underline-offset: 3px; }
+.section a:focus-visible { outline: 2px solid #5FD3E0; outline-offset: 2px; border-radius: 2px; }
+
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #C6DADD;
+}
+/* The separator ends its line when the crumbs wrap, never starts the next one. */
+.crumbs li:not(:last-child)::after { content: '/'; margin: 0 8px; color: #C6DADD; }
+.crumbs a { color: #C6DADD !important; }
+.crumbs [aria-current] { color: #ffffff; font-weight: 600; }
+
+.h2 {
+  margin: 10px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+.h3 {
+  margin: 26px 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.paused {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 199, 44, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 15px;
+  line-height: 1.55;
+  color: #ffffff;
+}
+
+.more { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.more li { display: flex; flex-direction: column; gap: 2px; font-size: 15px; line-height: 1.45; }
+.more a { font-weight: 600; padding-block: 3px; } /* 28px tall to a finger */
+.meta { font-size: 13px; color: #C6DADD; }
+
+.ways { margin: 16px 0 0; font-size: 14px; line-height: 1.6; color: #C6DADD; }
+
+/* The card's "What's included" line as the details' summary: no disclosure marker, the line's own look
+   (.reel-meta-line on phones, .reel-included from 768px, in app/globals.css), the reel's focus ring. */
+.summary {
+  display: block;
+  list-style: none;
+  cursor: pointer;
+}
+.summary::-webkit-details-marker { display: none; }
+.summary::marker { content: ''; }
+.summary:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.6);
+  border-radius: 6px;
+}
+
+.details { display: block; }
+
+/* The reel's title as a link to the tour's own page: the title's own look, underlined on hover. Its focus ring is
+   the reel's (.reel-bottom-info a:focus-visible in app/globals.css). */
+.titleLink { color: inherit; text-decoration: none; }
+.titleLink:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }

@@ -1,0 +1,22 @@
+{
+ "about": "Drive times in whole minutes between the places the day planner measures (lib/drive-times.json), the mean of both directions, routed by OSRM 26.10.0 (car profile, no traffic) over OpenStreetMap data. Data © OpenStreetMap contributors, under the Open Database License 1.0 (https://www.openstreetmap.org/copyright); the table is a derivative database under the same licence. Built by scripts/build-drive-times.mts; do not edit either file by hand.",
+ "source": {
+  "extract": "https://download.geofabrik.de/central-america/bahamas-latest.osm.pbf",
+  "md5": "af63fe5323ff610a4d37194290e20a8a",
+  "downloaded": "2026-12-20",
+  "engine": "OSRM 26.10.0",
+  "profile": "car.lua as shipped"
+ },
+ "keys": [
+  "place:Nassau",
+  "site:201",
+  "site:202",
+  "site:203"
+ ],
+ "points": [
+  [25.07779, -77.34048],
+  [25.07779, -77.34048],
+  [25.07779, -77.34048],
+  [25.07779, -77.34048]
+ ]
+}

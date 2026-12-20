@@ -1,0 +1,103 @@
+{
+ "about": "What the driver is paid for one ride from Lynden Pindling International Airport (NAS), by area, for the first two passengers, and for each one after. The seven areas are the seven places on Jermaine's own fare chart. Where his page quotes a fare today, it is that fare. Where it shows only the government's 2004 table, it is the government's fare now: his page says his fares follow it, and a ride sold at the 2004 figure would pay him more than the guest paid. scripts/build-ride-card.mts builds lib/ride-card.json from this file.",
+ "currency": "USD (the Bahamian dollar is worth the same)",
+ "airport": {
+  "code": "NAS",
+  "name": "Lynden Pindling International Airport"
+ },
+ "includedPassengers": 2,
+ "law": {
+  "title": "Road Traffic (Taxi-Cab) (New Providence Zone Fares) (Amendment) Regulations, 2024, S.I. No. 14 of 2024, made 18 March 2024",
+  "url": "https://laws.bahamas.gov.bs/cms/images/LEGISLATION/AMENDING/2024/2024-0014S/2024-0014S.pdf",
+  "eachExtra": 4.4,
+  "under3": "free",
+  "luggage": {
+   "included": "two pieces of hand baggage and small bags",
+   "eachExtraPiece": 2.2,
+   "largeDuffelOrBox": 3.3,
+   "source": "Taxi-Cab Maximum Fares (Amendment) Regulations, 2024, S.I. No. 15 of 2024"
+  },
+  "hourly": {
+   "upToFiveSeats": 60.5,
+   "larger": 77,
+   "source": "S.I. No. 15 of 2024"
+  },
+  "note": "These are maximum fares for a taxi. The airport's own page rounds them: Paradise Island $45, each extra passenger $5 (nassaulpia.com/to-from/taxis, read Dec 20 2026)."
+ },
+ "areas": [
+  {
+   "key": "paradise-island",
+   "label": "Paradise Island",
+   "firstTwo": 48,
+   "bridgeToll": 2,
+   "eachExtra": 4,
+   "basis": "jermaine",
+   "lawFirstTwo": 44,
+   "chart2004": 27
+  },
+  {
+   "key": "cable-beach",
+   "label": "Cable Beach & Baha Mar",
+   "firstTwo": 22,
+   "bridgeToll": 0,
+   "eachExtra": 4,
+   "basis": "jermaine",
+   "lawFirstTwo": 29,
+   "chart2004": 15
+  },
+  {
+   "key": "downtown",
+   "label": "Downtown Nassau",
+   "firstTwo": 36,
+   "bridgeToll": 0,
+   "eachExtra": 4.4,
+   "basis": "law",
+   "lawFirstTwo": 36,
+   "chart2004": 22
+  },
+  {
+   "key": "cruise-port",
+   "label": "Nassau Cruise Port",
+   "firstTwo": 39,
+   "bridgeToll": 0,
+   "eachExtra": 4.4,
+   "basis": "law",
+   "lawFirstTwo": 39,
+   "chart2004": 22,
+   "lawZone": "Prince George Dock"
+  },
+  {
+   "key": "lyford-cay",
+   "label": "Lyford Cay & Love Beach",
+   "firstTwo": 29,
+   "bridgeToll": 0,
+   "eachExtra": 4.4,
+   "basis": "law",
+   "lawFirstTwo": 29,
+   "chart2004": 15,
+   "lawZone": "Lyford Cay"
+  },
+  {
+   "key": "south-ocean",
+   "label": "South Ocean & Albany",
+   "firstTwo": 35,
+   "bridgeToll": 0,
+   "eachExtra": 4.4,
+   "basis": "law",
+   "lawFirstTwo": 35,
+   "chart2004": 17,
+   "lawZone": "South Ocean"
+  },
+  {
+   "key": "montagu",
+   "label": "Montagu & Eastern Road",
+   "firstTwo": 47,
+   "bridgeToll": 0,
+   "eachExtra": 4.4,
+   "basis": "law",
+   "lawFirstTwo": 47,
+   "chart2004": 29,
+   "lawZone": "Montagu Shores"
+  }
+ ]
+}

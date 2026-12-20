@@ -1,0 +1,166 @@
+{
+ "about": "Where each hotel row of the fare card stands, for pricing a place that is not on it as the nearest hotel that is (lib/unlisted-place-server). Built by scripts/build-ride-card.mts from docs/partners/nassau-hotels.json; the site loads lib/transfer-points.json only, never this file.",
+ "credit": "© OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright).",
+ "sources": "Hotel points: OpenStreetMap features found by name and read by hand, or the hotel's own page on bahamas.com where the map has none (docs/partners/nassau-hotels.json, Dec 20 2026).",
+ "points": {
+  "atlantis-the-royal": {
+   "src": "osm:way/116987486",
+   "name": "The Royal at Atlantis"
+  },
+  "atlantis-the-coral": {
+   "src": "osm:relation/18778074",
+   "name": "The Coral at Atlantis"
+  },
+  "atlantis-the-cove": {
+   "src": "osm:way/116987487",
+   "name": "The Cove at Atlantis"
+  },
+  "atlantis-the-reef": {
+   "src": "osm:way/116987488",
+   "name": "The Reef at Atlantis"
+  },
+  "atlantis-harborside-resort": {
+   "src": "osm:way/367015723",
+   "name": "Harborside Resort at Atlantis"
+  },
+  "the-ocean-club-four-seasons": {
+   "src": "osm:node/6855666328",
+   "name": "The Ocean Club, A Four Seasons Resort"
+  },
+  "riu-palace-paradise-island": {
+   "src": "osm:way/1445730346",
+   "name": "Riu Palace Paradise Island"
+  },
+  "comfort-suites-paradise-island": {
+   "src": "osm:way/366991076",
+   "name": "Comfort Suites Paradise Island"
+  },
+  "bay-view-suites-paradise-island": {
+   "src": "osm:way/367173721",
+   "name": "Bay View Suites Paradise Island"
+  },
+  "paradise-island-beach-club": {
+   "src": "osm:node/6713259189",
+   "name": "Paradise Island Beach Club"
+  },
+  "sunrise-beach-club": {
+   "src": "bahamas.com",
+   "name": "Sunrise Beach Club & Villas"
+  },
+  "grand-hyatt-baha-mar": {
+   "src": "osm:way/376479321",
+   "name": "Grand Hyatt Baha Mar"
+  },
+  "sls-baha-mar": {
+   "src": "osm:way/227703990",
+   "name": "SLS Baha Mar"
+  },
+  "rosewood-baha-mar": {
+   "src": "osm:way/376479339",
+   "name": "Rosewood Baha Mar"
+  },
+  "sandals-bahamas-nassau": {
+   "src": "osm:way/302568524",
+   "name": "Sandals Bahamas Nassau"
+  },
+  "breezes-bahamas": {
+   "src": "osm:way/376479352",
+   "name": "Breezes Resort & Spa Bahamas"
+  },
+  "goldwynn-resort": {
+   "src": "osm:way/1311507099",
+   "name": "Goldwynn Resort & Residences"
+  },
+  "blue-water-resort": {
+   "src": "osm:way/302746966",
+   "name": "Blue Water Resort at Guanahani Village"
+  },
+  "westwind-club": {
+   "src": "osm:way/302764415",
+   "name": "Westwind II Club"
+  },
+  "sandyport-beach-resort": {
+   "src": "osm:relation/13328791",
+   "name": "Sandyport Beach Resort"
+  },
+  "british-colonial-nassau": {
+   "src": "osm:way/234030595",
+   "name": "British Colonial Nassau"
+  },
+  "margaritaville-beach-resort": {
+   "src": "osm:way/1052002842",
+   "name": "Margaritaville Beach Resort Nassau"
+  },
+  "courtyard-nassau-downtown": {
+   "src": "osm:way/817573432",
+   "name": "Courtyard by Marriott Nassau Downtown/Junkanoo Beach"
+  },
+  "graycliff-hotel": {
+   "src": "osm:way/431325895",
+   "name": "Graycliff Hotel"
+  },
+  "holiday-inn-express-nassau": {
+   "src": "bahamas.com",
+   "name": "Holiday Inn Express & Suites Nassau"
+  },
+  "el-greco-hotel": {
+   "src": "bahamas.com",
+   "name": "El Greco Hotel"
+  },
+  "towne-hotel": {
+   "src": "osm:node/2916562353",
+   "name": "Towne Hotel"
+  },
+  "nassau-cruise-port": {
+   "src": "osm:way/234030479",
+   "name": "Nassau Cruise Port (Prince George Wharf)"
+  },
+  "compass-point-beach-resort": {
+   "src": "osm:way/408948008",
+   "name": "Compass Point Beach Resort"
+  },
+  "a-stones-throw-away": {
+   "src": "osm:node/12685353202",
+   "name": "A Stone's Throw Away"
+  },
+  "orange-hill-beach-inn": {
+   "src": "osm:way/370127124",
+   "name": "Orange Hill Beach Inn"
+  },
+  "ocean-west-boutique-hotel": {
+   "src": "osm:node/4362170608",
+   "name": "Ocean West Boutique Hotel"
+  },
+  "the-island-house": {
+   "src": "osm:node/4457857589",
+   "name": "The Island House"
+  },
+  "lyford-cay-club": {
+   "src": "osm:relation/9123406",
+   "name": "Lyford Cay Club"
+  },
+  "albany-bahamas": {
+   "src": "osm:way/690985772",
+   "name": "Albany"
+  },
+  "nassau-harbour-club": {
+   "src": "osm:way/444970089",
+   "name": "Nassau Harbour Club Hotel & Marina"
+  },
+  "orchard-garden-hotel": {
+   "src": "osm:way/376170874",
+   "name": "The Orchard Garden Hotel"
+  },
+  "montagu-beach-inn": {
+   "src": "osm:way/376165428",
+   "name": "Montagu Beach Inn"
+  },
+  "red-carpet-inn": {
+   "src": "osm:way/367158968",
+   "name": "Red Carpet Inn"
+  }
+ },
+ "unplaced": {
+  "warwick-paradise-island": "No point: not on OpenStreetMap under this name, nor on its official page (docs/partners/nassau-hotels.json)."
+ }
+}
