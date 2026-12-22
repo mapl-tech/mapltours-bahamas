@@ -121,6 +121,14 @@ describe('the palette', () => {
     expect(maplStyles.eyebrowSuccess.color).toBe(mailColors.green)
   })
 
+  test('the main button is the site\'s one action, gold with dark ink, in every email that has one', () => {
+    // The owner, Dec 20 2026: "make sure the emails are branded as well". The family's emails drew it near-black.
+    expect([maplStyles.cta.background, maplStyles.cta.color]).toEqual([mailColors.gold, mailColors.goldInk])
+    const gold = EMAIL_SAMPLES.filter((x) => by(x.name).html.includes(`background:${mailColors.gold}`))
+    expect(gold.length).toBeGreaterThan(20)
+    for (const x of EMAIL_SAMPLES) expect(by(x.name).html, x.name).not.toMatch(/background(?:-color)?:#1A1714/i)
+  })
+
   test('every template has a sample, so a new one is held to all of this from its first day', () => {
     expect(Array.from(new Set(EMAIL_SAMPLES.map((x) => x.template))).sort()).toEqual([...TEMPLATES].sort())
     expect(new Set(EMAIL_SAMPLES.map((x) => x.name)).size).toBe(EMAIL_SAMPLES.length)

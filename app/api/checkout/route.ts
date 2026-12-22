@@ -10,23 +10,22 @@ import { dayTime, type TourLike } from '@/lib/day-route'
 import { isExperienceDateBookable, LEAD_TIME_MESSAGE } from '@/lib/booking-window'
 import { assertCheckoutSchema, SchemaNotReadyError } from '@/lib/checkout-schema'
 import { rateLimit, getIp } from '@/lib/rate-limit'
-import { defaultDriverColumns } from '@/lib/default-driver'
 import { sanitizeAttribution } from '@/lib/attribution'
-import { claimGiftCard, releaseGiftClaim, settleGiftClaim } from '@/lib/gift-redemption'
-import { replaceBookingItems } from '@/lib/booking-items'
+import { claimGiftCard, payWithGift, releaseGiftClaim, unmarkGiftCard } from '@/lib/gift-redemption'
+import { dropCheckout, retire, retireEarlier, standsInTheWay } from '@/lib/retire-booking'
+import { discardOrder, openOrder, writeOrderLines } from '@/lib/open-order'
 import { normalizeGiftCode } from '@/lib/gift-cards'
 import { normalizeCouponCode, type CouponRow } from '@/lib/coupons'
 import { resolveCoupon } from '@/lib/coupon-lookup'
-import { consumeCoupon } from '@/lib/coupon-redemption'
-import { maybeSendTravelerConfirmation, maybeSendOperatorAlert, resolveOpsRecipients } from '@/lib/email/booking'
-import { sendEmail, operatorAlertRecipients } from '@/lib/email/send'
-import OpsAlert from '@/emails/OpsAlert'
-import { addSettledBookingToOpsCalendar } from '@/lib/ops-calendar'
+import { finishGiftPaid } from '@/lib/gift-paid'
+import { readTwice } from '@/lib/read-twice'
 import { withConfirmProof } from '@/lib/confirm-proof-server'
 import { zoneOfPickup, pickupNeedsArea } from '@/lib/tour-zone-of'
 import { TOUR_ZONE_LABEL, type TourZone } from '@/lib/tour-zones'
 import { paymentsReady, missingForPayments, paymentsNotReadyBody } from '@/lib/payments-ready'
-import { PAYMENT_STATE_UNKNOWN, namedBooking, settledByThisGift } from '@/lib/already-paid'
+import { PAYMENT_STATE_UNKNOWN, giftSettledTrip, namedBooking, settledByThisGift, tourTripLine, unheardBookings, type NamedBooking } from '@/lib/already-paid'
+import { isUuid } from '@/lib/uuid'
+import { makePayable } from '@/lib/mint-intent'
 import { PAYMENT_SITE, bookingPaymentDescription } from '@/lib/payment-labels'
 
 /**
@@ -91,6 +90,9 @@ interface CheckoutBody {
    * a guest's address cancel their live checkout.
    */
   supersedeBookingId?: string
+  /** The name the page gives this request, and those of its requests that had no good answer (lib/already-paid unheardBookings). */
+  attempt?: string
+  unheard?: string[]
   attribution?: unknown
   customer?: {
     email?: string
@@ -191,6 +193,8 @@ export async function POST(request: NextRequest) {
 }
 
 async function checkout(request: NextRequest) {
+  /** When this request began: what is left of the ten seconds it may have (lib/email/announce). */
+  const startedAt = Date.now()
   let reqId = ''
   // Non-null from the moment this request's booking HOLDS the reward
   // reservation until an exit where someone else owns the row's fate (the
@@ -254,8 +258,15 @@ async function checkout(request: NextRequest) {
     //     Stripe say so: it is shown that confirmation, and nothing is priced
     //     or minted. Before the codes, because the first payment has used up a
     //     one-use code, and its refusal would send the guest on at full price.
+    //     A gift card that covered it all had no booking to name, so that one
+    //     is found by the card and the trip (giftSettledTrip).
     const named = { id: body.supersedeBookingId, kind: 'tour' as const, email: body.customer?.email }
-    const earlier = await namedBooking(createServiceClient(), request, named)
+    const giftTrip = { code: body.giftCode, kind: 'tour' as const, trip: body.items.map(tourTripLine) }
+    // First the orders it sent and never heard about, whatever they were.
+    const unheard = await unheardBookings(createServiceClient(), { names: body.unheard, kind: 'tour' })
+    let earlier: NamedBooking = unheard
+    if (earlier.state === 'open') earlier = await namedBooking(createServiceClient(), request, named)
+    if (earlier.state === 'open') earlier = await giftSettledTrip(createServiceClient(), giftTrip)
     if (earlier.state === 'paid') {
       console.warn('[checkout]', reqId, 'the page has already paid, showing its confirmation', { booking: earlier.bookingId })
       return NextResponse.json({ alreadyPaid: true, bookingId: earlier.bookingId, requestId: reqId })
@@ -269,11 +280,12 @@ async function checkout(request: NextRequest) {
     //    never trusted, an anonymous or reward-less request gets 0%.
     let rewardPercent = 0
     let rewardId: string | null = null
+    let rewardUnread = false
     try {
       const authClient = createServerSupabase()
       const { data: { user } } = await authClient.auth.getUser()
       if (user) {
-        const { data: reward } = await authClient
+        const { data: reward, error: rewardErr } = await readTwice(() => authClient
           .from('user_rewards')
           .select('id, percent, status')
           .eq('user_id', user.id)
@@ -287,7 +299,11 @@ async function checkout(request: NextRequest) {
           .in('status', ['available', 'reserved'])
           .order('created_at', { ascending: false })
           .limit(1)
-          .maybeSingle()
+          .maybeSingle())
+        if (rewardErr) {
+          rewardUnread = true
+          console.warn('[checkout]', reqId, 'reward could not be read', rewardErr.message)
+        }
         if (reward && Number.isFinite(Number(reward.percent))) {
           rewardPercent = Number(reward.percent)
           rewardId = reward.id
@@ -304,6 +320,7 @@ async function checkout(request: NextRequest) {
       }
     } catch (err) {
       // Reward lookup is best-effort, never block a paid checkout over it.
+      rewardUnread = true
       console.warn('[checkout]', reqId, 'reward lookup failed', err)
     }
 
@@ -318,11 +335,21 @@ async function checkout(request: NextRequest) {
     let pricing = priceTourCart(
       body.items.map((i) => ({ id: i.id, travelers: i.travelers, date: i.date })),
       body.breakdown ?? {},
-      { rewardPercent, zone: pickupZone, pickupKnown },
+      { rewardPercent, zone: pickupZone, pickupKnown, pickup: body.customer?.pickup },
     )
     // The client claims the total BEFORE any coupon; a code that dies between
     // apply and pay is then a clean refusal below, never a cart mismatch.
-    assertAmountMatches(body.amount, pricing)
+    try {
+      assertAmountMatches(body.amount, pricing)
+    } catch (err) {
+      // The page took the reward off and we could not read it: the cart is
+      // right and it is this answer that is missing. Another tap settles it,
+      // where "please reload" would lose what the guest has typed.
+      if (rewardUnread && err instanceof PricingError && err.code === 'amount_mismatch') {
+        return NextResponse.json({ error: 'Could not check your reward just now. Please try again in a moment.', requestId: reqId }, { status: 503 })
+      }
+      throw err
+    }
 
     const supabase = createServiceClient()
 
@@ -344,7 +371,9 @@ async function checkout(request: NextRequest) {
         marginCents: Math.max(0, Math.round((pricing.fee - pricing.rewardDiscount) * 100)),
       })
       if (r.kind === 'backend') {
-        return NextResponse.json({ error: r.message, couponCode: true, requestId: reqId }, { status: r.status })
+        // `couponCode` makes the page drop the code: only when no other tap
+        // could find it either.
+        return NextResponse.json({ error: r.message, ...(r.drop ? { couponCode: true } : {}), requestId: reqId }, { status: r.status })
       }
       if (r.kind === 'refused') {
         return NextResponse.json({ error: r.message, couponCode: true, requestId: reqId }, { status: 400 })
@@ -451,312 +480,37 @@ async function checkout(request: NextRequest) {
       currency: 'usd',
     } as const
 
-    // 3. Atomic insert. The unique partial index (cart_hash, booking_type)
-    //    where status = 'pending' guarantees only one pending booking per
-    //    cart at a time.
-    let bookingId: string | null = null
-    let isReusedRow = false
-
+    // 3. The booking this order stands on: a new row, or the one waiting for
+    //    this very order already (lib/open-order).
+    //
     // Attribution is best-effort garnish: sanitized, size-capped, and GATED on
     // the live schema actually having the column (adversarial-review fix), so
     // a code-before-migration deploy skips it instead of 500ing the checkout.
     const attr = schemaFeatures.hasAttribution ? sanitizeAttribution(body.attribution) : null
     const attributionField = attr ? { attribution: attr } : {}
-
-    const { data: inserted, error: insertErr } = await supabase
-      .from('bookings')
-      .insert({
-        booking_type: 'tour',
-        ...customerFields,
-        ...monetaryFields,
-        ...attributionField,
-        cart_hash: cartHash,
-        status: 'pending',
-      })
-      .select('id')
-      .single()
-
-    if (!insertErr && inserted) {
-      bookingId = inserted.id
-      bookingIdOut = bookingId
-    } else if (insertErr?.code === '23505') {
-      // Unique-violation on the pending-session index, another concurrent
-      // request already created the row. Fetch it, refresh mutable fields,
-      // replace its line items so we charge the latest itinerary.
-      isReusedRow = true
-      const { data: existing, error: existingErr } = await supabase
-        .from('bookings')
-        .select('id')
-        .eq('cart_hash', cartHash)
-        .eq('booking_type', 'tour')
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      if (existingErr || !existing) {
-        console.error('[checkout]', reqId, 'conflict-fetch failed', existingErr)
-        return NextResponse.json(
-          { error: 'Could not load existing booking', requestId: reqId },
-          { status: 500 },
-        )
-      }
-      bookingId = existing.id
-      bookingIdOut = bookingId
-      const { error: updErr } = await supabase
-        .from('bookings')
-        .update({ ...customerFields, ...monetaryFields, ...attributionField })
-        .eq('id', bookingId)
-      if (updErr) {
-        console.error('[checkout]', reqId, 'reuse update failed', updErr)
-        return NextResponse.json(
-          { error: 'Could not refresh booking', requestId: reqId },
-          { status: 500 },
-        )
-      }
-      // Existing items are replaced at step 4 via replaceBookingItems. The
-      // unguarded DELETE that lived here, paired with step 4's blind INSERT,
-      // was two auto-committed statements a concurrent same-cart request
-      // could interleave with, doubling every line on the reused row while
-      // its intent stayed payable (audit 2026-08-22).
-    } else {
-      console.error('[checkout]', reqId, 'booking insert failed', insertErr)
-      return NextResponse.json(
-        {
-          error: 'Could not create booking',
-          requestId: reqId,
-        },
-        { status: 500 },
-      )
+    // The page's own name for this request, so it can be found if this answer
+    // is lost. The newest one: that is the one it will ask about.
+    const attempt = isUuid(body.attempt) ? body.attempt : null
+    // The page has moved on from this request: its order is not written, ends
+    // nothing and holds nothing. Nobody is waiting for the answer.
+    const movedOn = () => {
+      console.warn('[checkout]', reqId, 'the page has moved on from this request, nothing done', { attempt })
+      return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, requestId: reqId }, { status: 503 })
     }
 
+    const opened = await openOrder(supabase, {
+      kind: 'tour', cartHash, log: `[checkout] ${reqId}`,
+      fields: { ...customerFields, ...monetaryFields, ...attributionField, ...(attempt ? { attempt_id: attempt } : {}) },
+    })
+    if (opened.state === 'given_up') return movedOn()
+    if (opened.state === 'paid') return NextResponse.json({ alreadyPaid: true, bookingId: opened.id, requestId: reqId })
+    if (opened.state === 'failed') return NextResponse.json({ error: 'Could not create your booking. Please try again.', requestId: reqId }, { status: 500 })
+    const bookingId = opened.id
 
-
-    // 4a. Supersede the pending booking THIS CLIENT abandoned, and only
-    //     that one.
-    //
-    //     Editing the cart after a PaymentIntent exists changes the cart
-    //     hash, so a fresh row is created and the previous one strands as
-    //     pending: its intent stays payable and the abandoned-cart cron later
-    //     emails a guest who already paid the edited cart. The client
-    //     therefore passes back the bookingId it was issued, and that
-    //     explicit, unguessable id is the whole authority to cancel.
-    //
-    //     An earlier draft swept every pending row matching the request's
-    //     EMAIL, and adversarial review broke it twice: any stranger who
-    //     knew a guest's address could cancel their live checkout from an
-    //     unauthenticated POST, and two genuinely concurrent checkouts from
-    //     one guest annihilated each other mid-flight. Scoping to the
-    //     client-supplied id removes both: you can only kill what you were
-    //     given, and only if it still matches your own email and type.
-    const supersedeId = typeof body.supersedeBookingId === 'string' ? body.supersedeBookingId : null
-    if (supersedeId && supersedeId !== bookingId) {
-      // Asked again now that this request's row is in: the webhook can mark
-      // the named booking paid between the look at the top and the insert, and
-      // the supersede below reads only rows that are not paid (0-bis).
-      const now = await namedBooking(supabase, request, named)
-      if (now.state !== 'open') {
-        await supabase.from('bookings').update({ status: 'canceled' })
-          .eq('id', bookingId!).eq('status', 'pending').is('stripe_payment_id', null)
-        if (now.state === 'unreadable') return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, requestId: reqId }, { status: 503 })
-        console.warn('[checkout]', reqId, 'the named booking was paid while this one was made, showing its confirmation', { booking: now.bookingId })
-        return NextResponse.json({ alreadyPaid: true, bookingId: now.bookingId, requestId: reqId })
-      }
-    }
-    if (supersedeId && supersedeId !== bookingId && /^[0-9a-f-]{36}$/i.test(supersedeId)) {
-      try {
-        const { data: prev } = await supabase
-          .from('bookings')
-          .select('id, email, stripe_payment_id, status, booking_type')
-          .eq('id', supersedeId)
-          .eq('booking_type', 'tour')
-          // 'failed' matches too (audit 2026-08-22). A declined intent is not
-          // dead: Stripe leaves it at requires_payment_method and the guest's
-          // still-mounted form can retry it to success, so a failed row handed
-          // to us must get the same cancel-intent-first treatment as a pending
-          // one — skipping it left a second payable intent for the same trip.
-          .in('status', ['pending', 'failed'])
-          .maybeSingle()
-        // customerFields.email is already trimmed and lowercased; rows
-        // inserted before that normalization shipped carry the raw form, so
-        // normalize the STORED side too or those rows can never be
-        // superseded by their own guest.
-        // The row is the guest's own if the email matches, OR if it holds
-        // the reward this request was priced with: rewards are looked up by
-        // the authenticated user's id, so a booking reserving one is that
-        // user's checkout whatever email they typed into it. Without the
-        // second arm, correcting a typo in the email stranded the earlier
-        // row, its intent and its reward for good.
-        let ownRow = !!prev && (prev.email ?? '').trim().toLowerCase() === customerFields.email
-        if (prev && !ownRow && rewardId) {
-          const { data: holds } = await supabase
-            .from('user_rewards').select('id').eq('id', rewardId).eq('used_on_booking_id', prev.id).maybeSingle()
-          ownRow = !!holds
-        }
-        if (prev && ownRow) {
-          let intentGone = !prev.stripe_payment_id
-          if (prev.stripe_payment_id) {
-            try {
-              await stripe.paymentIntents.cancel(prev.stripe_payment_id, {
-                cancellation_reason: 'duplicate',
-              })
-              intentGone = true
-            } catch {
-              // Processing or succeeded: money may be moving. Leave the row
-              // for its own webhook; never mark it canceled underneath.
-              // And do not hand this guest a SECOND payable intent for a trip
-              // the first one is settling: tell them the truth about the
-              // old one instead, and drop the row this request just made.
-              const live = await stripe.paymentIntents.retrieve(prev.stripe_payment_id).catch(() => null)
-              if (live?.status === 'canceled') {
-                // Already dead (canceled out of band, its webhook not landed
-                // yet): Stripe refuses to cancel it twice, but it is exactly
-                // as dead as one we just killed. Same rule as the declined-
-                // twin sweep below; without it the row stayed pending and
-                // kept its gift claim and reward hold.
-                intentGone = true
-              } else if (live && (live.status === 'succeeded' || live.status === 'processing' || live.status === 'requires_capture')) {
-                if (bookingId && bookingId !== prev.id) {
-                  await supabase.from('bookings').update({ status: 'canceled' })
-                    .eq('id', bookingId).eq('status', 'pending').is('stripe_payment_id', null)
-                }
-                console.warn('[tour-supersede]', reqId, 'superseded intent is settling, refusing a second intent', { prev: prev.id, pi: live.id, status: live.status })
-                return live.status === 'succeeded'
-                  ? NextResponse.json({ alreadyPaid: true, bookingId: prev.id, requestId: reqId })
-                  : NextResponse.json(
-                      { paymentProcessing: true, bookingId: prev.id, error: 'Your payment is still being confirmed. Give it a moment, we will email your confirmation as soon as it clears.', requestId: reqId },
-                      { status: 409 },
-                    )
-              }
-            }
-          }
-          if (intentGone) {
-            // A CAS on the intent state that was READ. Between the read and
-            // this flip a concurrent request on the old row can attach a
-            // fresh, payable intent; cancelling the row then (and releasing
-            // its gift claim) would leave that intent live at a discount the
-            // balance no longer backs. Zero rows: leave the row alone.
-            // 'failed' is flippable for the same reason the lookup matches it
-            // (audit 2026-08-22), mirroring the reward-holder kill below.
-            const flipQ = supabase
-              .from('bookings')
-              .update({ status: 'canceled' })
-              .eq('id', prev.id)
-              .in('status', ['pending', 'failed'])
-            const { data: flipped } = await (prev.stripe_payment_id
-              ? flipQ.eq('stripe_payment_id', prev.stripe_payment_id)
-              : flipQ.is('stripe_payment_id', null)
-            ).select('id')
-            // Hand the dead row's gift value back NOW, not when its
-            // canceled-intent webhook eventually lands: this same request
-            // claims the card a few steps below, and with the old claim
-            // still debited the guest was told their own balance was spent.
-            if (flipped?.length) await releaseGiftClaim(supabase, prev.id)
-          }
-        }
-      } catch (err) {
-        // Cleanup, not correctness: this checkout proceeds on its own row.
-        console.warn('[tour-supersede]', reqId, 'failed', err)
-      }
-    }
-
-    // 4a-bis. Terminate DECLINED twins of this exact cart (audit 2026-08-22).
-    //
-    //     The pending unique index covers only status='pending', so after a
-    //     card decline (the webhook flips the row to 'failed' while Stripe
-    //     leaves its intent payable at requires_payment_method) a re-POST of
-    //     the same cart inserts a brand-new row without colliding — and a
-    //     fresh tab never sends supersedeBookingId, so the supersede above
-    //     cannot help. Left alone, the guest pays the new intent AND can
-    //     later retry the old tab's declined form to success: one trip, two
-    //     charges. Keyed on the server-derived cart_hash, which embeds the
-    //     normalized email, so a matching row is this same guest's same cart.
-    //     Cancel-intent-first, mirroring the reward-takeover below: only an
-    //     intent Stripe let us kill proves the row is dead.
-    try {
-      const { data: declinedTwins, error: twinsErr } = await supabase
-        .from('bookings')
-        .select('id, stripe_payment_id')
-        .eq('cart_hash', cartHash)
-        .eq('booking_type', 'tour')
-        .eq('status', 'failed')
-        .neq('id', bookingId!)
-      if (twinsErr) {
-        // Unread twins are unproven-dead twins. Do not guess an empty set;
-        // the declined intent stays for the next POST or the stale sweep.
-        console.error('[checkout]', reqId, 'declined-twin sweep read failed', twinsErr)
-      }
-      for (const twin of declinedTwins ?? []) {
-        let intentGone = !twin.stripe_payment_id
-        if (twin.stripe_payment_id) {
-          try {
-            await stripe.paymentIntents.cancel(twin.stripe_payment_id, {
-              cancellation_reason: 'duplicate',
-            })
-            intentGone = true
-          } catch {
-            // "Already canceled" is fine; already succeeded means money moved
-            // and the row belongs to the webhook's paid path; anything
-            // unprovable is treated as live. Only Stripe can say which.
-            const live = await stripe.paymentIntents.retrieve(twin.stripe_payment_id).catch(() => null)
-            if (live?.status === 'canceled') {
-              intentGone = true
-            } else if (live && (live.status === 'succeeded' || live.status === 'processing' || live.status === 'requires_capture')) {
-              // Money moved (or is moving) on this same ride while its row
-              // still reads 'failed': a late decline webhook from an earlier
-              // attempt on the same intent landed before the success one. The
-              // row is the webhook's to settle, but this request must NOT mint
-              // a second payable intent for the trip: that was a second charge.
-              // Same answer as the supersede block above: drop the row this
-              // request made and tell the truth about the twin.
-              console.error('[checkout]', reqId, "CRITICAL: declined twin's intent has settled, refusing a second intent", {
-                twin: twin.id, pi: live.id, status: live.status,
-              })
-              if (bookingId && bookingId !== twin.id) {
-                await supabase.from('bookings').update({ status: 'canceled' })
-                  .eq('id', bookingId).eq('status', 'pending').is('stripe_payment_id', null)
-              }
-              return live.status === 'succeeded'
-                ? NextResponse.json({ alreadyPaid: true, bookingId: twin.id, requestId: reqId })
-                : NextResponse.json(
-                    { paymentProcessing: true, bookingId: twin.id, error: 'Your payment is still being confirmed. Give it a moment, we will email your confirmation as soon as it clears.', requestId: reqId },
-                    { status: 409 },
-                  )
-            } else {
-              console.warn('[checkout]', reqId, "could not prove declined twin's intent dead, leaving it", { twin: twin.id })
-            }
-          }
-        }
-        if (!intentGone) continue
-        // CAS on the exact state that was read, like the supersede flip and
-        // the reward-holder kill: zero rows back means a concurrent request
-        // moved the row (retried it, attached a fresh intent), so it is live
-        // again and not ours to cancel.
-        const flipQ = supabase
-          .from('bookings')
-          .update({ status: 'canceled' })
-          .eq('id', twin.id)
-          .eq('status', 'failed')
-        const { data: flipped } = await (twin.stripe_payment_id
-          ? flipQ.eq('stripe_payment_id', twin.stripe_payment_id)
-          : flipQ.is('stripe_payment_id', null)
-        ).select('id')
-        if (flipped?.length) {
-          // The dead row's gift value comes back NOW, same reasoning as the
-          // supersede: this very request may be about to claim the same card,
-          // and with the old claim still debited the guest's own balance
-          // reads as spent.
-          await releaseGiftClaim(supabase, twin.id)
-        }
-      }
-    } catch (err) {
-      // Cleanup, not correctness: this checkout proceeds on its own row and
-      // any surviving declined intent waits for the next POST or the sweep.
-      console.error('[checkout]', reqId, 'declined-twin sweep failed', err)
-    }
-
-    // 4. Persist line items (server-priced).
+    // 4. Persist line items (server-priced). Before anything of the guest's is
+    //    ended or held below: a request the page has moved on from stops here.
     const itemRows = pricing.lines.map((l) => ({
-      booking_id: bookingId!,
+      booking_id: bookingId,
       item_type: 'experience' as const,
       experience_id: l.experience.id,
       title: l.experience.title.slice(0, 200),
@@ -776,18 +530,48 @@ async function checkout(request: NextRequest) {
     // on the booking the confirmation and dispatch render (audit 2026-08-22).
     // For a fresh row the delete inside matches nothing and this is a plain
     // insert.
-    const { error: itemsErr } = await replaceBookingItems(supabase, bookingId!, itemRows)
-    if (itemsErr) {
-      console.error('[checkout]', reqId, 'booking_items insert failed', itemsErr)
+    const lines = await writeOrderLines(supabase, { id: bookingId, rows: itemRows, attempt, log: `[checkout] ${reqId}` })
+    if (lines === 'given_up') return movedOn()
+    if (lines === 'paid') return NextResponse.json({ alreadyPaid: true, bookingId, requestId: reqId })
+    // Without its number: the page would take it for its newest, and forget the one it has yet to end.
+    if (lines === 'ended') return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, requestId: reqId }, { status: 503 })
+    if (lines === 'failed') {
       // For a fresh row, roll back so the user can retry cleanly.
-      if (!isReusedRow) {
-        await supabase.from('bookings').delete().eq('id', bookingId!)
+      if (!opened.reused) {
+        // Only while it is still nobody's: a second tap may have found this row,
+        // written its lines and had it paid for. Deleted by its number alone,
+        // the payment that followed had no booking to belong to.
+        await discardOrder(supabase, bookingId, attempt)
       }
       return NextResponse.json(
         { error: 'Could not persist cart items', requestId: reqId },
         { status: 500 },
       )
     }
+
+    // 4a. End the checkout this order replaces, and any declined one of this
+    //     very order, so that neither can be paid beside it (lib/retire-booking).
+    //
+    //     Editing the cart after a payment was made ready makes a new row, and
+    //     the one before it stays payable. The page therefore passes back the
+    //     booking it was last given, and that explicit, unguessable id is the
+    //     whole authority to end it. An earlier draft ended every pending row
+    //     with the request's EMAIL, and adversarial review broke it twice: any
+    //     stranger who knew a guest's address could cancel their live checkout,
+    //     and two genuine checkouts from one guest annihilated each other.
+    //     An order whose answer was lost is named by the page's own name for it.
+    {
+      const blocked = standsInTheWay(await retireEarlier(supabase, request, stripe.paymentIntents, {
+        except: bookingId, named: body.supersedeBookingId, unheard: unheard.rows, cartHash, kind: 'tour', email: customerFields.email, rewardId, attempt, log: `[checkout] ${reqId}`,
+      }), reqId)
+      if (blocked) {
+        // Nothing is to be paid for the row this request made.
+        await dropCheckout(supabase, bookingId, attempt)
+        return blocked
+      }
+    }
+    // Everything of the guest's that stood in the way is ended: from here this is the booking the page knows.
+    bookingIdOut = bookingId
 
     // 4b. Gift card. The balance comes off HERE, before the PaymentIntent is
     //     sized, because the charge is the total minus the gift — a card that
@@ -853,11 +637,15 @@ async function checkout(request: NextRequest) {
         // Someone holds it. If that someone is a checkout that died, the
         // reservation is stale and this cart may take it over; if the holder
         // is live (pending or paid), this cart must not carry the discount.
-        const { data: holder } = await supabase
+        // Whatever the database would not say, and there is no "in use
+        // elsewhere" on the strength of that (below).
+        const unsaid: string[] = []
+        const { data: holder, error: holderErr } = await readTwice(() => supabase
           .from('user_rewards')
           .select('used_on_booking_id, status, bookings!user_rewards_used_on_booking_id_fkey(status, stripe_payment_id, email, created_at)')
           .eq('id', rewardId)
-          .maybeSingle()
+          .maybeSingle())
+        if (holderErr) unsaid.push(holderErr.message)
         const hb = holder?.bookings as
           | { status?: string; stripe_payment_id?: string | null; email?: string | null; created_at?: string }
           | null
@@ -889,42 +677,31 @@ async function checkout(request: NextRequest) {
           (holderStatus === 'failed' ||
             (holderStatus === 'pending' && hb?.created_at && Date.now() - Date.parse(hb.created_at) > 30 * 60_000))
         ) {
-          let intentGone = !hb.stripe_payment_id
-          if (hb.stripe_payment_id) {
-            try {
-              await stripe.paymentIntents.cancel(hb.stripe_payment_id, { cancellation_reason: 'abandoned' })
-              intentGone = true
-            } catch {
-              // Processing or succeeded: its own webhook owns this reward.
-            }
-          }
-          if (intentGone) {
-            // CAS on the intent state that was read, like the supersede flip:
-            // a concurrent request on the holder row may have just attached
-            // a fresh intent, and that row is then live, not abandoned.
-            const killQ = supabase
-              .from('bookings')
-              .update({ status: 'canceled' })
-              .eq('id', holder!.used_on_booking_id!)
-              .in('status', ['pending', 'failed'])
-            const { data: killed } = await (hb.stripe_payment_id
-              ? killQ.eq('stripe_payment_id', hb.stripe_payment_id)
-              : killQ.is('stripe_payment_id', null)
-            ).select('id')
-            holderDead = (killed?.length ?? 0) > 0
-            if (holderDead) console.warn('[checkout]', reqId, 'took over a reward from an abandoned checkout', { abandoned: holder!.used_on_booking_id, booking: bookingId })
-          }
+          // The one way any earlier checkout is ended (lib/retire-booking): its
+          // payment first, and Stripe's refusal is the answer. A copy of it
+          // here took a payment canceled a moment ago for one going through,
+          // so a tap repeated after a blip was told "already in use".
+          const ended = await retire(
+            supabase, stripe.paymentIntents,
+            { id: holder!.used_on_booking_id!, email: hb.email ?? null, status: String(holderStatus), stripe_payment_id: hb.stripe_payment_id ?? null },
+            `[checkout] ${reqId}`,
+            attempt,
+          )
+          holderDead = ended.state === 'gone'
+          if (ended.state === 'unknown') unsaid.push('the checkout that holds it could not be ended')
+          if (holderDead) console.warn('[checkout]', reqId, 'took over a reward from an abandoned checkout', { abandoned: holder!.used_on_booking_id, booking: bookingId })
         }
         const stealable = holderDead
         let stolen = false
         if (stealable) {
-          const { data: takeover } = await supabase
+          const { data: takeover, error: takeoverErr } = await supabase
             .from('user_rewards')
             .update({ status: 'reserved', used_on_booking_id: bookingId })
             .eq('id', rewardId)
             .eq('status', 'reserved')
             .eq('used_on_booking_id', holder!.used_on_booking_id!)
             .select('id')
+          if (takeoverErr) unsaid.push(takeoverErr.message)
           stolen = (takeover?.length ?? 0) > 0
           if (stolen) tookIt = true
         }
@@ -933,24 +710,26 @@ async function checkout(request: NextRequest) {
           // webhook can land between our failed claim and here, releasing
           // the row to 'available' a moment after we read it. Without this,
           // that razor-thin race 409s a reward that is free again.
-          const { data: retry } = await supabase
+          const { data: retry, error: retryErr } = await supabase
             .from('user_rewards')
             .update({ status: 'reserved', used_on_booking_id: bookingId })
             .eq('id', rewardId)
             .or(FRESH)
             .select('id')
+          if (retryErr) unsaid.push(retryErr.message)
           stolen = (retry?.length ?? 0) > 0
           if (stolen) tookIt = true
           if (!stolen) {
             // A concurrent request for this same booking may have taken it
             // in the meantime; that is our booking's hold, so proceed, but
             // it is that request's to release, not ours.
-            const { data: own } = await supabase
+            const { data: own, error: ownErr } = await supabase
               .from('user_rewards')
               .update({ status: 'reserved', used_on_booking_id: bookingId })
               .eq('id', rewardId)
               .or(OWN)
               .select('id')
+            if (ownErr) unsaid.push(ownErr.message)
             stolen = (own?.length ?? 0) > 0
           }
         }
@@ -961,8 +740,9 @@ async function checkout(request: NextRequest) {
           // untick the reward and re-price, which hashed to a NEW pending
           // booking with a payable full-price intent for a trip that was
           // already paid. Look at the booking before blaming the reward.
-          const { data: bkNow } = await supabase
-            .from('bookings').select('status').eq('id', bookingId!).maybeSingle()
+          const { data: bkNow, error: bkErr } = await readTwice(() => supabase
+            .from('bookings').select('status').eq('id', bookingId).maybeSingle())
+          if (bkErr) unsaid.push(bkErr.message)
           if (bkNow?.status === 'paid') {
             return NextResponse.json({ alreadyPaid: true, bookingId, requestId: reqId })
           }
@@ -970,6 +750,16 @@ async function checkout(request: NextRequest) {
             return NextResponse.json(
               { error: 'This booking can no longer be paid for. Please start a new one.', bookingId, requestId: reqId },
               { status: 409 },
+            )
+          }
+          // Nobody has said it is held elsewhere: the database did not
+          // answer. Told that, the page takes the reward off and asks for the
+          // full price, of a trip that may be paid for already.
+          if (unsaid.length) {
+            console.error('[checkout]', reqId, 'who holds this reward could not be read', { booking: bookingId, reward: rewardId, said: unsaid })
+            return NextResponse.json(
+              { error: 'Could not apply your reward just now. Please try again.', bookingId, requestId: reqId },
+              { status: 503 },
             )
           }
           // The cart was priced WITH a discount this checkout cannot honour.
@@ -994,7 +784,7 @@ async function checkout(request: NextRequest) {
       // a request that re-matched an existing hold leaves it to its owner.
       if (tookIt) {
         const heldReward = rewardId
-        const heldBy = bookingId!
+        const heldBy = bookingId
         releaseHeldReward = () => releaseRewardReservation(supabase, heldReward, heldBy, reqId)
       }
     }
@@ -1010,31 +800,40 @@ async function checkout(request: NextRequest) {
         .from('user_rewards')
         .update({ status: 'available', used_on_booking_id: null })
         .eq('status', 'reserved')
-        .eq('used_on_booking_id', bookingId!)
+        .eq('used_on_booking_id', bookingId)
       if (rewardId && pricing.rewardDiscount > 0) orphanQ = orphanQ.neq('id', rewardId)
       const { data: freed, error: freedErr } = await orphanQ.select('id')
       if (freedErr) console.error('[checkout]', reqId, 'orphan reward release failed', freedErr)
       else if (freed?.length) console.warn('[checkout]', reqId, 'released reward(s) this booking no longer prices with', { booking: bookingId, rewards: freed.map((r) => r.id) })
     }
 
-
-    const { data: giftState } = await supabase
+    // Not knowing what this booking holds is not the same as its holding
+    // nothing. Each answer below decides what is charged, so one that does not
+    // come takes no money, and lets go of nothing: the next tap finds this same
+    // booking, its gift value and its payment as they are.
+    const unsure = (what: string, error: { message: string }) => {
+      console.error('[checkout]', reqId, 'could not be read, so nothing is charged', { booking: bookingId, what, error: error.message })
+      return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, bookingId, requestId: reqId }, { status: 503 })
+    }
+    const { data: giftState, error: giftStateErr } = await readTwice(() => supabase
       .from('bookings')
       .select('gift_card_id, gift_card_amount, stripe_payment_id, status')
-      .eq('id', bookingId!)
-      .maybeSingle()
+      .eq('id', bookingId)
+      .maybeSingle())
+    if (giftStateErr) return unsure('the booking', giftStateErr)
 
     let giftAmountCents = 0
     let giftCardId: string | null = (giftState?.gift_card_id as string | null) ?? null
     const releaseHeldRewardUnlessSibling = async () => {
       if (!releaseHeldReward) return
-      const { data: sibling } = await supabase
+      const { data: sibling, error: siblingErr } = await readTwice(() => supabase
         .from('gift_card_redemptions')
         .select('id')
-        .eq('booking_id', bookingId!)
+        .eq('booking_id', bookingId)
         .in('status', ['reserved', 'spent'])
-        .limit(1)
-      if (sibling?.length) {
+        .limit(1))
+      // Unread, it may be so: a reward kept too long comes free by itself.
+      if (siblingErr || sibling?.length) {
         console.warn('[checkout]', reqId, 'gift claim lost to a concurrent request on this booking, keeping the reward reservation for it', { booking: bookingId })
         return
       }
@@ -1043,12 +842,13 @@ async function checkout(request: NextRequest) {
 
     if (giftCardId) {
       // Existing claim on this cart. Trust the ledger, not the request.
-      const { data: live } = await supabase
+      const { data: live, error: liveErr } = await readTwice(() => supabase
         .from('gift_card_redemptions')
         .select('amount')
-        .eq('booking_id', bookingId!)
+        .eq('booking_id', bookingId)
         .in('status', ['reserved', 'spent'])
-        .maybeSingle()
+        .maybeSingle())
+      if (liveErr) return unsure('what its gift card holds', liveErr)
       giftAmountCents = live ? Math.round(Number(live.amount) * 100) : 0
       if (!giftAmountCents) {
         // The claim was released (stale sweep, failed attempt) but the stamp
@@ -1058,12 +858,7 @@ async function checkout(request: NextRequest) {
         // Clear the stamp so row and ledger agree, then let a giftCode on
         // this request claim afresh below.
         giftCardId = null
-        const { error: unstampErr } = await supabase
-          .from('bookings')
-          .update({ gift_card_id: null, gift_card_amount: null })
-          .eq('id', bookingId!)
-        if (unstampErr) {
-          console.error('[checkout]', reqId, 'stale gift stamp clear failed', unstampErr)
+        if (!(await unmarkGiftCard(supabase, bookingId))) {
           if (releaseHeldReward) await releaseHeldReward()
           return NextResponse.json(
             { error: 'Could not refresh your gift card. Please try again.', bookingId, requestId: reqId },
@@ -1073,7 +868,30 @@ async function checkout(request: NextRequest) {
       }
     }
     if (!giftCardId && body.giftCode) {
-      const claimed = await claimGiftCard(supabase, body.giftCode, amountInCents, bookingId!)
+      // Asked again before the card is touched (0-bis): the request whose
+      // answer was lost can have settled this very trip since, and a card with
+      // change left on it would pay for it twice.
+      const settled = await giftSettledTrip(supabase, giftTrip)
+      if (settled.state === 'unreadable') {
+        await releaseHeldRewardUnlessSibling()
+        return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, bookingId, requestId: reqId }, { status: 503 })
+      }
+      if (settled.state === 'paid') {
+        if (settled.bookingId !== bookingId) {
+          await dropCheckout(supabase, bookingId, attempt)
+        }
+        await releaseHeldRewardUnlessSibling()
+        console.warn('[checkout]', reqId, 'this gift card has just paid for this trip, showing its confirmation', { booking: settled.bookingId })
+        return NextResponse.json({ alreadyPaid: true, bookingId: settled.bookingId, requestId: reqId })
+      }
+      const claimed = await claimGiftCard(supabase, body.giftCode, amountInCents, bookingId)
+      if (!claimed.ok && claimed.again) {
+        // The database did not answer. The card is fine, so nothing is said
+        // against it: `giftCode` would make the page drop the code and ask for
+        // the full price. What may be held already answers the next tap.
+        await releaseHeldRewardUnlessSibling()
+        return NextResponse.json({ error: claimed.message, bookingId, requestId: reqId }, { status: 503 })
+      }
       if (!claimed.ok) {
         // Not a server error — the traveler mistyped or the card is spent.
         // Fail the checkout rather than silently charging them full price.
@@ -1092,43 +910,32 @@ async function checkout(request: NextRequest) {
         // client drop the code and re-POST at full price, which hashed to a
         // NEW pending booking with a payable full-price intent for a trip
         // that was already paid.
-        const { data: bkNow } = await supabase
-          .from('bookings').select('status').eq('id', bookingId!).maybeSingle()
+        const { data: bkNow, error: bkErr } = await readTwice(() => supabase
+          .from('bookings').select('status').eq('id', bookingId).maybeSingle())
+        if (bkErr) return unsure('whether this booking is paid', bkErr)
         if (bkNow?.status === 'paid') {
           return NextResponse.json({ alreadyPaid: true, bookingId, requestId: reqId })
         }
         // Or it emptied on this very order a moment ago, in a request whose
         // answer the guest's phone lost (lib/already-paid settledByThisGift).
         const settledBy = await settledByThisGift(supabase, { cartHash, kind: 'tour' })
-        if (settledBy && settledBy !== bookingId) {
-          await supabase.from('bookings').update({ status: 'canceled' })
-            .eq('id', bookingId!).eq('status', 'pending').is('stripe_payment_id', null)
+        if (settledBy.state === 'unreadable') return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, bookingId, requestId: reqId }, { status: 503 })
+        if (settledBy.state === 'paid' && settledBy.bookingId !== bookingId) {
+          await dropCheckout(supabase, bookingId, attempt)
           await releaseHeldRewardUnlessSibling()
-          return NextResponse.json({ alreadyPaid: true, bookingId: settledBy, requestId: reqId })
+          return NextResponse.json({ alreadyPaid: true, bookingId: settledBy.bookingId, requestId: reqId })
         }
         await releaseHeldRewardUnlessSibling()
+        // Another request ended this order while the card was asked about.
+        // Nothing is wrong with the card, so the page keeps the code
+        // (`giftCode` drops it), and the next tap starts the order afresh.
+        if (claimed.ended) return NextResponse.json({ error: claimed.message, bookingId, requestId: reqId }, { status: 503 })
         return NextResponse.json({ error: claimed.message, giftCode: true, bookingId, requestId: reqId }, { status: 400 })
       }
       giftAmountCents = claimed.claim.amountCents
       giftCardId = claimed.claim.giftCardId
-      releaseClaimedGift = () => releaseGiftClaim(supabase, bookingId!)
-      const { error: stampErr } = await supabase
-        .from('bookings')
-        .update({ gift_card_id: giftCardId, gift_card_amount: claimed.claim.amount })
-        .eq('id', bookingId!)
-        .select('id')
-        .single()
-      if (stampErr) {
-        // The booking can't record what the card paid, so nothing downstream
-        // (confirmation, refund, reconciliation) would know. Give it back.
-        console.error('[checkout]', reqId, 'gift stamp failed', stampErr)
-        await releaseGiftClaim(supabase, bookingId!)
-        await releaseHeldRewardUnlessSibling()
-        return NextResponse.json(
-          { error: 'Could not apply that gift card. Please try again.', bookingId, requestId: reqId },
-          { status: 500 },
-        )
-      }
+      // The booking's own record of it was written with the claim (gift_hold).
+      releaseClaimedGift = async () => { await releaseGiftClaim(supabase, bookingId) }
     }
 
     let chargeCents = Math.max(0, amountInCents - giftAmountCents)
@@ -1148,180 +955,45 @@ async function checkout(request: NextRequest) {
     //     this booking. Settle it here instead, using the same confirmation
     //     senders the webhook uses.
     if (giftAmountCents > 0 && chargeCents === 0) {
-      const { data: transitioned, error: paidErr } = await supabase
-        .from('bookings')
-        .update({ status: 'paid', paid_at: new Date().toISOString() })
-        .eq('id', bookingId!)
-        .eq('status', 'pending')
-        .select('id')
-        .maybeSingle()
-      if (paidErr) {
-        console.error('[checkout]', reqId, 'gift-covered mark-paid failed', paidErr)
-        await releaseGiftClaim(supabase, bookingId!)
-        if (releaseHeldReward) await releaseHeldReward()
-        return NextResponse.json(
-          { error: 'Could not complete your booking. Please try again.', bookingId, requestId: reqId },
-          { status: 500 },
-        )
+      // Paid, the card's value spent, the reward used and the code counted in one step
+      // (gift_pay, migration 049): no webhook will ever finish what this leaves.
+      const settled = await payWithGift(supabase, bookingId, {
+        rewardId: pricing.rewardDiscount > 0 ? rewardId : null,
+        coupon: coupon && pricing.couponDiscount > 0 ? { id: coupon.id, email: customerFields.email, amount: pricing.couponDiscount } : null,
+      })
+      if (settled.state === 'unknown') {
+        // It may be paid. Handing the value back on that guess gave a guest
+        // the trip and the money (Dec 21 2026); the next tap finds out.
+        return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, bookingId, requestId: reqId }, { status: 503 })
       }
-      // The TRANSITION is the proof, not the absence of an error. Zero rows
-      // back means the row was no longer pending, e.g. a concurrent request
-      // superseded it between our insert and this settle. Spending the gift
-      // here anyway would debit the balance for a booking that is canceled,
-      // which is money gone for a trip nobody will run. Hand it back and say
-      // the booking cannot be paid.
-      if (!transitioned) {
-        // Losing the transition does NOT mean the booking died. A guest who
-        // double-submits a fully-covered cart sends two of THIS request, and
-        // the other one may have just marked the row paid, spent the gift and
-        // sent the emails. Releasing the claim here would hand the balance
-        // back on a booking that is confirmed: a free trip. Only a row that
-        // is genuinely not paid gets its value back.
-        const { data: after } = await supabase
-          .from('bookings').select('status').eq('id', bookingId!).maybeSingle()
-        if (after?.status === 'paid') {
-          console.warn('[checkout]', reqId, 'gift-covered settle lost to a concurrent settle of the same booking', { booking: bookingId })
-          return NextResponse.json({ fullyCoveredByGift: true, alreadyPaid: true, bookingId, requestId: reqId })
-        }
-        console.warn('[checkout]', reqId, 'gift-covered settle lost the transition race', { booking: bookingId, status: after?.status })
-        await releaseGiftClaim(supabase, bookingId!)
+      if (settled.state === 'already') {
+        // Losing the race does NOT mean the booking died. A guest who taps
+        // twice on a fully covered cart sends two of THIS request, and the
+        // other one has just settled it and sent the emails.
+        console.warn('[checkout]', reqId, 'gift-covered settle lost to a concurrent settle of the same booking', { booking: bookingId })
+        return NextResponse.json({ fullyCoveredByGift: true, alreadyPaid: true, bookingId, requestId: reqId })
+      }
+      if (settled.state === 'closed') {
+        // Ended by a concurrent request between our insert and this. Spending
+        // the gift here would be money gone for a trip nobody will run.
+        await releaseGiftClaim(supabase, bookingId)
         if (releaseHeldReward) await releaseHeldReward()
         return NextResponse.json(
           { error: 'This booking can no longer be paid for. Please start a new one.', bookingId, requestId: reqId },
           { status: 409 },
         )
       }
-
-      // We won the transition, so this request owns the settle. Zero rows
-      // back from the spend-mark means the reserved claim is not there to
-      // spend (a sweep released it in flight); settleGiftClaim knows how to
-      // repair exactly that, including re-debiting a released claim, and 0
-      // captured cents is the truth for a gift-covered sale.
       releaseClaimedGift = null
-      const { data: spentRows } = await supabase
-        .from('gift_card_redemptions')
-        .update({ status: 'spent', settled_at: new Date().toISOString() })
-        .eq('booking_id', bookingId!)
-        .eq('status', 'reserved')
-        .select('id')
-      if (!spentRows?.length) {
-        console.warn('[checkout]', reqId, 'gift-covered spend-mark matched no reserved claim, running settle repair', { booking: bookingId })
-        await settleGiftClaim(supabase, bookingId!, 0)
+      if (settled.rewardUsed === false) {
+        console.error('[checkout]', reqId, 'CRITICAL: gift-covered booking carried a reward another booking consumed', { booking: bookingId, reward: rewardId })
+      }
+      if (settled.coupon === 'over' || settled.coupon === 'no_coupon') {
+        console.error('[checkout]', reqId, 'CRITICAL: gift-covered booking used a code past its limit, or one that is gone', { booking: bookingId, coupon: coupon?.code, said: settled.coupon })
       }
 
-      // Consume the reward here too — the webhook normally does this. Same
-      // shape as the webhook's consume: the row is 'reserved' by this booking
-      // when the reservation ran, 'available' only for intents minted before
-      // it shipped, and it must never be flipped out from under ANOTHER
-      // booking's reservation.
-      if (rewardId && pricing.rewardDiscount > 0) {
-        const { data: consumed } = await supabase
-          .from('user_rewards')
-          .update({ status: 'used', used_on_booking_id: bookingId, used_at: new Date().toISOString() })
-          .eq('id', rewardId)
-          .in('status', ['available', 'reserved'])
-          .or(`used_on_booking_id.is.null,used_on_booking_id.eq.${bookingId}`)
-          .select('id')
-        if (!consumed?.length) {
-          console.error('[checkout]', reqId, 'CRITICAL: gift-covered booking carried a reward another booking consumed', {
-            booking: bookingId, reward: rewardId,
-          })
-        }
-      }
-      // And the coupon, for the same reason: no webhook will ever run for
-      // this booking.
-      if (coupon && pricing.couponDiscount > 0) {
-        const used = await consumeCoupon(supabase, { couponId: coupon.id, bookingId: bookingId!, email: customerFields.email, amount: pricing.couponDiscount })
-        if (!used.ok) console.error('[checkout]', reqId, 'CRITICAL: coupon consume failed on gift-covered booking', { booking: bookingId, coupon: coupon.code, error: used.message })
-        else if (used.overRedeemed) console.error('[checkout]', reqId, 'CRITICAL: coupon over-redeemed', { booking: bookingId, coupon: coupon.code })
-      }
-
-      const { data: paidBooking } = await supabase
-        .from('bookings').select('*').eq('id', bookingId!).maybeSingle()
-      const { data: paidItems } = await supabase
-        .from('booking_items')
-        .select('experience_id, title, destination, travelers, date, price_per_person, line_total, item_type, airport, hotel, zone, trip_type, arrival_flight, arrival_at, departure_flight, departure_at, passengers')
-        .eq('booking_id', bookingId!)
-
-      // A gift-covered booking never reaches the webhook, so the default-driver
-      // assignment that lives there would never run for it. Mirror it here, with
-      // the same null-and-paid predicates, or a transfer paid entirely by gift
-      // card reaches dispatch with no driver.
-      if (paidBooking && paidBooking.booking_type === 'transfer' && !paidBooking.driver_name && !paidBooking.driver_phone) {
-        // The default driver's details as saved now (lib/default-driver), the constant if they cannot be read.
-        const defaults = await defaultDriverColumns(supabase)
-        // None configured (lib/dispatch DEFAULT_DRIVER): the ride waits for dispatch to name its driver.
-        const { error: drvErr } = defaults
-          ? await supabase
-              .from('bookings')
-              .update(defaults)
-              .eq('id', bookingId!)
-              .is('driver_name', null)
-              .is('driver_phone', null)
-              .eq('status', 'paid')
-          : { error: null }
-        if (drvErr) console.warn('[checkout]', reqId, 'default driver assign failed', drvErr.message)
-        else if (defaults) Object.assign(paidBooking, defaults)
-      }
-
-      if (paidBooking) {
-        // A gift-covered booking never reaches the webhook, so there is no
-        // Stripe re-delivery to heal a transient email failure — this request
-        // is the only chance either message gets. Retry retryable failures
-        // in-process; a booking left paid-but-unannounced means MAPL keeps
-        // the full gift value for a trip no operator was ever told to run.
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const traveler = await maybeSendTravelerConfirmation(supabase, paidBooking as never, (paidItems ?? []) as never)
-          const operator = await maybeSendOperatorAlert(supabase, paidBooking as never, (paidItems ?? []) as never)
-          if (traveler.ok && operator.ok) break
-          const retryable = (!traveler.ok && traveler.retryable) || (!operator.ok && operator.retryable)
-          if (!retryable || attempt === 2) {
-            console.error('[checkout]', reqId, 'CRITICAL: gift-covered booking emails undelivered', {
-              booking: bookingId,
-              traveler: traveler.ok ? 'sent' : traveler.reason,
-              operator: operator.ok ? 'sent' : operator.reason,
-            })
-            // A log line nobody reads is not an alert. This booking is PAID
-            // (gift value spent) and either the guest or the operator does
-            // not know — page ops so a human sends the message by hand.
-            // Best-effort: the sale itself is already settled, so an alert
-            // failure must never break the response.
-            // Same validated-recipient path and empty-list guard every other
-            // ops email takes; Resend rejects an empty `to`.
-            const opsTo = operatorAlertRecipients(resolveOpsRecipients(), 'tour')
-            if (opsTo.length === 0) {
-              console.error('[checkout]', reqId, 'gift-covered ops alert dropped: no_ops_email_configured', { booking: bookingId })
-              break
-            }
-            try {
-              await sendEmail({
-                to: opsTo,
-                subject: `ACTION NEEDED: gift-covered booking ${bookingId} emails undelivered`,
-                react: OpsAlert({
-                  title: 'Gift-covered booking emails undelivered',
-                  body: 'A booking paid in full by gift card is settled, but its confirmation emails failed all retries. There is no Stripe webhook redelivery for gift-covered sales, so nothing will retry this automatically — contact the guest and the operator by hand.',
-                  lines: [
-                    `Booking: ${bookingId}`,
-                    `Traveler email: ${traveler.ok ? 'sent' : `FAILED (${traveler.reason})`}`,
-                    `Operator email: ${operator.ok ? 'sent' : `FAILED (${operator.reason})`}`,
-                  ],
-                }),
-                tags: [
-                  { name: 'category', value: 'ops_alert' },
-                  { name: 'booking_id', value: bookingId! },
-                ],
-              })
-            } catch (alertErr) {
-              console.error('[checkout]', reqId, 'ops alert send failed', alertErr)
-            }
-            break
-          }
-          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
-        }
-        // Ops calendar, last and best-effort, as in the webhook: no intent
-        // means no webhook, so this is the only sync this booking gets.
-        await addSettledBookingToOpsCalendar(paidBooking as never, (paidItems ?? []) as never, `[checkout] ${reqId}`)
-      }
+      // Its emails, its driver and its place on the office's calendar, which
+      // the webhook does for a card payment (lib/gift-paid).
+      await finishGiftPaid(supabase, bookingId, startedAt, `[checkout] ${reqId}`)
 
       return NextResponse.json({
         fullyCoveredByGift: true,
@@ -1342,8 +1014,9 @@ async function checkout(request: NextRequest) {
     // taken before the gift work: a concurrent request for this same booking
     // can settle it fully by gift in that window, and a stale 'pending' here
     // would mint a payable intent against a booking that is already paid.
-    const { data: statusNow } = await supabase
-      .from('bookings').select('status').eq('id', bookingId!).maybeSingle()
+    const { data: statusNow, error: statusErr } = await readTwice(() => supabase
+      .from('bookings').select('status').eq('id', bookingId).maybeSingle())
+    if (statusErr) return unsure('whether this booking is paid', statusErr)
     const currentStatus = statusNow?.status ?? giftState?.status
     if (currentStatus && currentStatus !== 'pending') {
       const settled = currentStatus === 'paid'
@@ -1519,8 +1192,8 @@ async function checkout(request: NextRequest) {
       }
     }
 
-    // 6. Create the PaymentIntent. The cart_hash is the idempotency key,
-    //    so a double-clicked identical request will receive the same PI.
+    // 6. Create the PaymentIntent. A double-clicked identical request lands on
+    //    the same pending row and so receives the same one (lib/mint-intent).
     const piParams: Stripe.PaymentIntentCreateParams = {
       amount: chargeCents,
       currency: 'usd',
@@ -1528,10 +1201,10 @@ async function checkout(request: NextRequest) {
       // The family's sites may share one Stripe account, so
       // every intent says which site and which booking it is for, in the
       // Dashboard and in a refund made there by hand (lib/payment-labels).
-      description: bookingPaymentDescription(bookingId!),
+      description: bookingPaymentDescription(bookingId),
       metadata: {
         site: PAYMENT_SITE,
-        booking_id: bookingId!,
+        booking_id: bookingId,
         booking_type: 'tour',
         item_count: String(pricing.lines.length),
         ...(giftAmountCents > 0 ? { gift_card_amount: String(giftAmountCents / 100) } : {}),
@@ -1553,77 +1226,25 @@ async function checkout(request: NextRequest) {
       // BookingConfirmed template (sent from the webhook) is the only
       // confirmation we want them to get.
     }
-    // Keyed per booking row and per PI generation, NOT per cart. The old
-    // cart-hash key outlived the PaymentIntent it created: once that PI
-    // was canceled, Stripe served the same dead PI back for 24 hours and
-    // the cart became unpurchasable — every declined-then-canceled retry
-    // and every second identical booking simply could not pay. Concurrent
-    // double-submits still dedupe: same row + same prior generation =
-    // same key = one PI.
-    let paymentIntent = await stripe.paymentIntents.create(piParams, {
-      idempotencyKey: `pi:${bookingId}:${giftState?.stripe_payment_id ?? 'v1'}`,
-    })
-    // Stripe's idempotency cache can also replay an intent a failed EARLIER
-    // attempt already canceled (mint → attach failed → cancel → 500 → the
-    // retry re-enters with the same generation key, for up to 24h). A
-    // canceled intent can never be paid — handing its secret to the client
-    // strands the guest. Bump the generation exactly like any other: key the
-    // re-mint on the dead intent's own id, deterministic across retries.
-    if (paymentIntent.status === 'canceled') {
-      console.warn('[checkout]', reqId, 'idempotency replayed a canceled intent, minting a fresh generation', paymentIntent.id)
-      paymentIntent = await stripe.paymentIntents.create(piParams, {
-        idempotencyKey: `pi:${bookingId}:${paymentIntent.id}`,
-      })
-    }
+    // One live intent per booking row, written onto it only while it still
+    // waits to be paid and carries what was read above (lib/mint-intent): a
+    // double tap gets the same one, a dead one is never handed out, and a
+    // payment nobody can write down is ended, never shown to the guest.
+    const made = await makePayable(supabase, stripe, piParams, { bookingId: bookingId, replaces: giftState?.stripe_payment_id, log: `[checkout] ${reqId}` })
 
-    // 7. Verified attach. If we can't persist the PI id back to the row,
-    //    fail the request so the webhook never sees an orphan succeeded
-    //    charge it can't correlate.
-    // Attach ONLY while the row is still pending. The webhook re-stamps
-    // stripe_payment_id with the intent that actually paid, and an
-    // unconditional write here could land after it and replace the paying
-    // intent with this unpaid one: the booking would then say 'paid' while
-    // naming an intent nobody paid, which blinds the double-charge guard and
-    // misroutes a later refund. Zero rows means the booking settled while
-    // this intent was being minted, so this intent must die unpaid.
-    const { data: attached, error: attachErr } = await supabase
-      .from('bookings')
-      .update({ stripe_payment_id: paymentIntent.id })
-      .eq('id', bookingId!)
-      .eq('status', 'pending')
-      .select('id')
-    if (attachErr || !attached?.length) {
-      try {
-        await stripe.paymentIntents.cancel(paymentIntent.id, { cancellation_reason: 'abandoned' })
-      } catch {
-        /* swallow, best-effort cleanup */
-      }
-      if (!attachErr) {
-        const { data: after } = await supabase
-          .from('bookings').select('status').eq('id', bookingId!).maybeSingle()
-        console.warn('[checkout]', reqId, 'booking left pending during mint, intent canceled', { booking: bookingId, status: after?.status })
-        if (after?.status === 'paid') {
-          return NextResponse.json({ alreadyPaid: true, bookingId, requestId: reqId })
-        }
-        if (releaseClaimedGift) await releaseClaimedGift()
-        if (releaseHeldReward) await releaseHeldReward()
-        return NextResponse.json(
-          { error: 'This booking can no longer be paid for. Please start a new one.', bookingId, requestId: reqId },
-          { status: 409 },
-        )
-      }
-      console.error('[checkout]', reqId, 'PI attach failed', attachErr, paymentIntent.id)
-      // Only the claim THIS request made. On a reused row the live claim can
-      // belong to an earlier attempt whose intent is still attached and
-      // payable at the discounted amount; releasing it would put the value
-      // back on the card while that intent still charges the lower price.
+    // 7. Not ready to be paid. What this order holds (its gift value, its reward)
+    //    stays with it for the next tap, and is let go only when it has ended.
+    if (made.state === 'paid') return NextResponse.json({ alreadyPaid: true, bookingId, requestId: reqId })
+    if (made.state === 'again') return NextResponse.json({ error: PAYMENT_STATE_UNKNOWN, bookingId, requestId: reqId }, { status: 503 })
+    if (made.state === 'ended') {
       if (releaseClaimedGift) await releaseClaimedGift()
       if (releaseHeldReward) await releaseHeldReward()
       return NextResponse.json(
-        { error: 'Could not attach payment intent', bookingId, requestId: reqId },
-        { status: 500 },
+        { error: 'This booking can no longer be paid for. Please start a new one.', bookingId, requestId: reqId },
+        { status: 409 },
       )
     }
+    const paymentIntent = made.intent
 
     // A replaced PaymentIntent must not stay payable: two live intents for
     // one booking means two tabs can each complete a different charge for the

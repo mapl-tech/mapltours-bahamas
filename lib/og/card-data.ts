@@ -26,7 +26,7 @@
 import { BRAND, COUNTRY, SITE_HOST, SITE_ORIGIN } from '../region'
 import { experiences, placeLabel, singleExperiences, slugify, type Experience } from '../experiences'
 import { isTourPaused } from '../tour-pause'
-import { cruiseLine, hoursWords, listAnd, minGuestsLine } from '../tour-facts'
+import { hoursWords, listAnd, minGuestsLine, pickupPhrase, picksUpAtPort } from '../tour-facts'
 import { AIRPORTS } from '../airports'
 import { DESTINATIONS, MAX_TRANSFER_PASSENGERS, ZONES, getTransferPrice, type TransferDestination, type ZoneInfo } from '../airport-transfers'
 import { HOME_AIRPORT, TRANSFER_AREAS, areaOf, areaZone, driveShort, isOtherRow, type TransferArea } from '../transfer-areas'
@@ -42,7 +42,8 @@ export const OG_WIDTH = 1200
 export const OG_HEIGHT = 630
 
 /** Part of every card's version token: bump it when the drawing (lib/og/render) changes, so cached cards refresh. */
-export const DESIGN_VERSION = '2026-12-20b'
+// c: photo cards sent as full-colour JPEGs, not a 256-colour PNG (lib/og/render cardFormat), Dec 20 2026.
+export const DESIGN_VERSION = '2026-12-20c'
 
 /** Where a photo's square crop is held when the page's own crop point would cut its subject in a square. */
 export const SQUARE_POSITION: Readonly<Record<string, string>> = {}
@@ -156,7 +157,7 @@ function hoursShort(exp: Pick<Experience, 'duration'>): string {
 /** A tour on sale's card, or null for a paused tour or a package (neither has one). */
 export function tourCard(exp: Experience): TourCard | null {
   if (exp.kind !== 'single' || isTourPaused(exp.id)) return null
-  const pickup = cruiseLine(exp) ? 'hotel or cruise port pickup' : 'hotel pickup'
+  const pickup = pickupPhrase(exp)
   const note = minGuestsLine(exp)?.replace(/\.$/, '') ?? null
   const slug = slugify(exp.title)
   return {
@@ -281,6 +282,8 @@ export function exploreCard(): ExploreCard {
   const n = singleExperiences.length
   const kinds = tourKinds()
   const title = `${n === 1 ? 'A private tour' : `${word(n)} private tours`} of Nassau`
+  // The cruise port only while every tour on sale starts there: the ride to the dolphins starts at a hotel or villa.
+  const allPort = singleExperiences.every(picksUpAtPort)
   return {
     kind: 'explore',
     segments: ['explore'],
@@ -288,9 +291,9 @@ export function exploreCard(): ExploreCard {
     title,
     // The kinds as a list, without their articles: "Queen's Staircase · marching flamingos · Fish Fry · ...".
     facts: kinds.map((k) => k.replace(/^(?:the|a|an) /, '')).join(' · '),
-    second: 'Hotel or cruise port pickup',
+    second: allPort ? 'Hotel or cruise port pickup' : 'Pickup at your hotel or villa',
     photo: { src: CULTURE_IMAGE, position: SQUARE_POSITION['explore'] ?? '50% 50%' },
-    alt: `${title}: ${listAnd(kinds)}, with hotel or cruise port pickup. ${BRAND}.`,
+    alt: `${title}: ${listAnd(kinds)}, with ${allPort ? 'hotel or cruise port pickup' : 'pickup at your hotel or villa'}. ${BRAND}.`,
   }
 }
 

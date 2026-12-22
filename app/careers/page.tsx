@@ -13,7 +13,7 @@ export default function CareersPage() {
   return (
     <EditorialPage slug="careers" label="Join Us" title="Careers at MAPL&nbsp;Tours&nbsp;Bahamas">
       <Section title="No open roles right now">
-        <p>{BRAND} is the sister of MAPL Tours Jamaica and MAPL Tours Dominican Republic. One licensed local operator in Nassau drives every airport ride and runs every tour. There are no open positions right now. When that changes, this page will say so, and the roles on it will be real.</p>
+        <p>{BRAND} is the sister of MAPL Tours Jamaica. One licensed local operator in Nassau drives every airport ride and runs every tour. There are no open positions right now. When that changes, this page will say so, and the roles on it will be real.</p>
       </Section>
 
       <Section title="Drive or host with us">

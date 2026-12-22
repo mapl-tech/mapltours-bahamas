@@ -90,7 +90,7 @@ describe('both checkout pages', () => {
 
   test.each(PAGES)('%s: the next page load names that booking, and says so when it was paid', (kind, page) => {
     const src = read(page)
-    expect(src).toContain(`createIntentSession<IntentResult>(awaitedPayment('${kind}'))`)
+    expect(src).toContain(`createIntentSession<IntentResult>(awaitedPayment('${kind}'), { unheard: unheardOrders('${kind}') })`)
     expect(src).toContain("if ('navigate' in res) setPaidUrl(res.navigate)")
     expect(src).toMatch(/\{paidUrl \? <PaidAlready href=\{paidUrl\} \/> : <DeferredPaymentPanel/)
   })
@@ -125,11 +125,22 @@ describe('both checkout pages', () => {
     for (const route of ['app/api/checkout/route.ts', 'app/api/transfers/checkout/route.ts']) {
       const src = read(route)
       const first = src.indexOf('await namedBooking(createServiceClient(), request, named)')
-      const second = src.indexOf('await namedBooking(supabase, request, named)')
+      // The second time in one read with the step that ends the earlier order, whatever state it is in: looked for among
+      // the unpaid only, one the webhook had just marked paid was not seen, and the trip was sold again (Dec 21 2026).
+      const second = src.indexOf('await retireEarlier(supabase, request, stripe.paymentIntents')
       expect(first, route).toBeGreaterThan(-1)
+      // The orders it never heard about are asked after before that, and ended with the rest.
+      const unheard = src.indexOf('await unheardBookings(createServiceClient(), { names: body.unheard,')
+      expect(unheard, route).toBeGreaterThan(-1)
+      expect(unheard).toBeLessThan(first)
+      expect(src.slice(second, second + 400)).toContain('unheard: unheard.rows')
       expect(first).toBeLessThan(src.indexOf('await resolveCoupon('))
-      expect(second).toBeGreaterThan(src.indexOf("status: 'pending',"))
-      expect(second).toBeLessThan(src.indexOf("in('status', ['pending', 'failed'])"))
+      // Once this order's own row and lines are in: the page may have moved on from this request, which then ends nothing.
+      const row = src.indexOf('await openOrder(supabase, {')
+      const lines = src.indexOf('await writeOrderLines(supabase, {')
+      expect(row, route).toBeGreaterThan(-1)
+      expect(lines).toBeGreaterThan(row)
+      expect(second).toBeGreaterThan(lines)
     }
   })
 })

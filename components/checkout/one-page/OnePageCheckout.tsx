@@ -10,9 +10,9 @@ import { couponDiscountCents } from '@/lib/coupons'
 import { normalizeGiftCode } from '@/lib/gift-cards'
 import { priceTourCart } from '@/lib/checkout-pricing'
 import CodeField from './CodeField'
-import { tourPrice, perTravelerPrice, placeLabel, isZonePriced, zoneSells, notSoldOnlineLine, type Experience } from '@/lib/experiences'
+import { tourPrice, perTravelerPrice, placeLabel, isZonePriced, zoneSells, notSoldOnlineLine, experiences, type Experience } from '@/lib/experiences'
 import { zoneOfPickup, pickupNeedsArea } from '@/lib/tour-zone-of'
-import { areaPickups, isAreaPickup } from '@/lib/area-pickups'
+import { areaPickups, isAreaPickup, everyTourStartsAt, pickupRefusal } from '@/lib/area-pickups'
 import { AREA_TOWN, onlyZone, shownCheckoutZone } from '@/lib/stay-area'
 import { TOUR_ZONES, TOUR_ZONE_LABEL, isTourZone, type TourZone } from '@/lib/tour-zones'
 import { earliestBookableExperienceDate } from '@/lib/booking-window'
@@ -32,7 +32,7 @@ import PaidAlready from './PaidAlready'
 import { useAuth } from '@/lib/supabase/auth-context'
 import { withAccountDetails } from '@/lib/account-details'
 import { useFreshAfterPaying } from './useFreshAfterPaying'
-import { awaitPayment, awaitedPayment, paymentHeard } from '@/lib/unsettled-payment'
+import { awaitPayment, awaitedPayment, paymentHeard, unheardOrders } from '@/lib/unsettled-payment'
 import AskFirst from '@/components/AskFirst'
 import { Card, SectionTitle, TextField, SelectField, Stepper, Disclosure, Reassurance, LinkButton, focusFirstError } from './fields'
 import { useHydrated } from './useHydrated'
@@ -75,13 +75,20 @@ const FIELD_LABELS: Record<string, string> = {
  * abandoned checkout stays visible), and Pay rewrites the saved row's pickup
  * with the name, but Pay needs the name first.
  */
-function tourRules(input: Parameters<typeof validateTourForm>[0], zone?: ZoneRule): FieldErrors {
+function tourRules(input: Parameters<typeof validateTourForm>[0], zone?: ZoneRule, spot?: SpotRule | null): FieldErrors {
   const e = validateTourForm(input)
   if (input.pickup === OTHER_PLACE) e.pickupName = 'Add the name of your hotel or villa'
   // A tour priced by where the guest is staying needs a pickup we can price:
   // the area of a hotel no list knows, and a zone the tour is sold in.
-  return { ...e, ...zonePickupErrors(input.pickup, zone) }
+  const out = { ...e, ...zonePickupErrors(input.pickup, zone) }
+  // The airport or the cruise port, for a tour that does not start there:
+  // said on the field the guest chose it in (the list, or the typed name).
+  if (spot && !out[spot.key]) out[spot.key] = spot.message
+  return out
 }
+
+/** A pickup a tour in the cart does not start from (lib/area-pickups pickupRefusal), and the field that named it. */
+type SpotRule = { key: 'pickup' | 'pickupName'; message: string }
 
 /** The area choices for a hotel or villa no list knows, west to east, then "elsewhere". */
 const ELSEWHERE = 'elsewhere'
@@ -176,7 +183,13 @@ export default function OnePageCheckout() {
   // expression below), and nothing is sent to the server without one (the
   // quiet save and Pay both need the pickup), so every request body and the
   // server's price are exactly what they were (lib/stay-area shownCheckoutZone).
-  const shownZone: TourZone | null = shownCheckoutZone(zone, pickup, stayArea)
+  // Where the guest said they are staying, else the one area every tour is
+  // sold from while there is one (lib/stay-area onlyZone). Add to Trip records
+  // it, but a cart an assistant's link filled (lib/webmcp-tools addTourToCart)
+  // never passed that button, and its pickup list opened with no hotel in it,
+  // only "Other hotel or villa" (Dec 20 2026).
+  const stay: TourZone | null = stayArea ?? onlyZone()
+  const shownZone: TourZone | null = shownCheckoutZone(zone, pickup, stay)
   const shownUnsold = zonedItems.find((i) => !zoneSells(i.pricing, shownZone)) ?? null
   // Until the zone is known a tour priced by area shows its "from" price.
   const priceIsFrom = !!shownUnsold
@@ -258,16 +271,6 @@ export default function OnePageCheckout() {
   }
   const setGuests = (n: number) => items.forEach((i) => updateTravelers(i.id, n))
 
-  // The rules as they stand right now: the message a field gets when the
-  // guest leaves it, and the test that clears a message once it is fixed.
-  // Same function Pay runs, so the two can never disagree.
-  const liveErrors = useMemo(() => tourRules({ contact: form, pickup, tripDate, waiverAccepted: waiver }, zoneRule), [form, pickup, tripDate, waiver, zoneRule])
-  useEffect(() => { setErrors((shown) => reconcileShown(shown, liveErrors)) }, [liveErrors])
-  const leave = (k: string, v: string) => {
-    const m = messageOnLeave(liveErrors, k, v)
-    if (m) setErrors((e) => (e[k] === m ? e : { ...e, [k]: m }))
-  }
-
   // "Other hotel or villa" is a choice the guest makes in the list, held
   // here, not something read off the pickup: a name typed into the box can
   // equal a listed hotel partway through a longer one ("Atlantis"), and the
@@ -275,6 +278,37 @@ export default function OnePageCheckout() {
   // trying a listed hotel and coming back does not lose it.
   const [otherMode, setOtherMode] = useState(false)
   const [otherName, setOtherName] = useState('')
+
+  // ── Where the tours may start ──
+  // The airport and the cruise port are offered only when every tour in the
+  // cart starts there (lib/area-pickups): the ride to the dolphins starts at a
+  // hotel or villa. A pickup already held (an older cart, a booking link, a
+  // name typed as "Other") is left as it is, and its field says why it cannot
+  // be kept; the server refuses it in the same words (lib/checkout-pricing).
+  // The catalogue's own tour, not the cart's copy: a cart can be days old.
+  const cartTours = useMemo(() => items.map((i) => experiences.find((e) => e.id === i.id) ?? i), [items])
+  const airportOpen = everyTourStartsAt(cartTours, 'airport')
+  const portOpen = everyTourStartsAt(cartTours, 'cruise')
+  const spotRefusal = useMemo(() => pickupRefusal(cartTours, pickup), [cartTours, pickup])
+  const spotRule = useMemo<SpotRule | null>(() => (spotRefusal ? { key: otherMode ? 'pickupName' : 'pickup', message: spotRefusal } : null), [spotRefusal, otherMode])
+  /** A place the list offers: every hotel, and the airport or the port when every tour starts there (or it is the pickup held). */
+  const offered = (name: string) => {
+    const kind = PICKUP_PLACES.find((p) => p.name === name)?.kind
+    if (kind !== 'airport' && kind !== 'cruise') return true
+    return name === pickup || (kind === 'airport' ? airportOpen : portOpen)
+  }
+  const placeHint = `${airportOpen && portOpen ? 'Your hotel or villa, the airport or the cruise port.' : airportOpen ? 'Your hotel or villa, or the airport.' : portOpen ? 'Your hotel or villa, or the cruise port.' : 'Your hotel or villa.'} We bring you back to the same place.`
+
+  // The rules as they stand right now: the message a field gets when the
+  // guest leaves it, and the test that clears a message once it is fixed.
+  // Same function Pay runs, so the two can never disagree.
+  const liveErrors = useMemo(() => tourRules({ contact: form, pickup, tripDate, waiverAccepted: waiver }, zoneRule, spotRule), [form, pickup, tripDate, waiver, zoneRule, spotRule])
+  useEffect(() => { setErrors((shown) => reconcileShown(shown, liveErrors)) }, [liveErrors])
+  const leave = (k: string, v: string) => {
+    const m = messageOnLeave(liveErrors, k, v)
+    if (m) setErrors((e) => (e[k] === m ? e : { ...e, [k]: m }))
+  }
+
   // A pickup the list does not have (an agent's booking link, an older cart)
   // opens in this mode with its name in the box. Read once, after hydration.
   const otherSeeded = useRef(false)
@@ -291,7 +325,7 @@ export default function OnePageCheckout() {
       setOtherMode(true)
       setPlace(otherName.trim() || OTHER_PLACE)
       // They have said where they are staying: the area question starts there.
-      if (!pickupArea && stayArea) setPickupArea(stayArea)
+      if (!pickupArea && stay) setPickupArea(stay)
       return
     }
     setOtherMode(false)
@@ -299,7 +333,7 @@ export default function OnePageCheckout() {
   }
   // The pickup list opens on this area's hotels (lib/area-pickups): the
   // chosen pickup's area, else where the guest said they are staying.
-  const listArea: TourZone | null = zone ?? stayArea ?? null
+  const listArea: TourZone | null = zone ?? stay
   const areaList = useMemo(() => (listArea ? areaPickups(listArea) : []), [listArea])
   const inAreaList = (name: string) => areaList.includes(name)
   const typeOtherName = (v: string) => {
@@ -392,7 +426,7 @@ export default function OnePageCheckout() {
   // What this page has been issued so far: the intent to reuse, the request
   // on the wire, and the booking a POST for a changed order must supersede
   // (see intent-session.ts).
-  const [session] = useState(() => createIntentSession<IntentResult>(awaitedPayment('tour')))
+  const [session] = useState(() => createIntentSession<IntentResult>(awaitedPayment('tour'), { unheard: unheardOrders('tour') }))
   // The confirmation of a payment this tab never heard about, once the server says it went through.
   const [paidUrl, setPaidUrl] = useState<string | null>(null)
   const pricingKey = pricingKeyOf(body)
@@ -412,7 +446,7 @@ export default function OnePageCheckout() {
       })
       data = await res.json()
     } catch {
-      return { result: { error: PAYMENT_SERVICE_UNREACHABLE }, bookingId: null, reusable: false }
+      return { result: { error: PAYMENT_SERVICE_UNREACHABLE }, bookingId: null, reusable: false, lost: true }
     }
     // What the answer means is decided in one pure, tested place
     // (readCheckoutAnswer); this only applies it to the page.
@@ -499,7 +533,7 @@ export default function OnePageCheckout() {
   //      the button, never a pause after typing a phone number.
   //    · NEVER navigates. This request is unattended; moving the guest off a
   //      page they are still reading is not ours to do. ──
-  const detailsComplete = hydrated && items.length > 0 && !pausedItem && !!pickup && !unsold && !!tripDate && (!minDate || tripDate >= minDate) && Object.keys(validateContact(form)).length === 0
+  const detailsComplete = hydrated && items.length > 0 && !pausedItem && !!pickup && !unsold && !spotRefusal && !!tripDate && (!minDate || tripDate >= minDate) && Object.keys(validateContact(form)).length === 0
   useEffect(() => {
     if (!detailsComplete || autoSaved.current || giftCard) return
     const timer = window.setTimeout(() => {
@@ -526,7 +560,7 @@ export default function OnePageCheckout() {
       return false
     }
     if (isDayOverLimit()) { setLimitOpen(true); blocked(['dayLimit']); return false }
-    const errs = tourRules({ contact: form, pickup, tripDate, waiverAccepted: waiver }, zoneRule)
+    const errs = tourRules({ contact: form, pickup, tripDate, waiverAccepted: waiver }, zoneRule, spotRule)
     // A half-filled date reads as empty, so the rule above calls it missing;
     // the half-filled message is the accurate one (same as on blur).
     if (errs.tripDate && (document.getElementById('opc-date') as HTMLInputElement | null)?.validity?.badInput) errs.tripDate = incompleteDateMessage('Trip date', 'date')
@@ -540,7 +574,7 @@ export default function OnePageCheckout() {
     step('pay_tap')
     setAnnouncement('')
     return true
-  }, [form, pickup, tripDate, waiver, zoneRule, isDayOverLimit, blocked, step, pausedItem])
+  }, [form, pickup, tripDate, waiver, zoneRule, spotRule, isDayOverLimit, blocked, step, pausedItem])
 
   /**
    * One field, two kinds of code. A coupon is tried first (it is what the
@@ -693,15 +727,15 @@ export default function OnePageCheckout() {
                 </div>
 
                 <div style={{ padding: '14px 0 16px' }}>
-                  <SelectField id="opc-pickup" fieldKey="pickup" label="Where we pick you up" value={otherMode ? OTHER_PLACE : pickup || ''} onChange={choosePlace} error={errors.pickup ?? (hasZoned && !needsArea && unsold && pickup ? liveErrors.pickup : undefined)}
-                    hint={pickup && pickup !== OTHER_PLACE ? PICKUP_PLACES.find((p) => p.name === pickup)?.address ?? 'We bring you back to the same place.' : 'Your hotel or villa, the airport or the cruise port. We bring you back to the same place.'}>
-                    <option value="">{t('Choose hotel, airport or port')}</option>
+                  <SelectField id="opc-pickup" fieldKey="pickup" label="Where we pick you up" value={otherMode ? OTHER_PLACE : pickup || ''} onChange={choosePlace} error={errors.pickup ?? (spotRule?.key === 'pickup' ? spotRule.message : undefined) ?? (hasZoned && !needsArea && unsold && pickup ? liveErrors.pickup : undefined)}
+                    hint={pickup && pickup !== OTHER_PLACE ? PICKUP_PLACES.find((p) => p.name === pickup)?.address ?? 'We bring you back to the same place.' : placeHint}>
+                    <option value="">{t(airportOpen && portOpen ? 'Choose hotel, airport or port' : airportOpen || portOpen ? 'Choose where we pick you up' : 'Choose your hotel or villa')}</option>
                     {/* Where the guest said they are staying (lib/stay-area), or the
                         area of the place chosen: every hotel we know there first,
                         A to Z, so theirs is a tap and not a typed "Other". */}
                     {listArea ? (
                       <optgroup label={`In ${TOUR_ZONE_LABEL[listArea]}`}>
-                        {areaList.map((name) => <option key={name} value={name}>{name}</option>)}
+                        {areaList.filter(offered).map((name) => <option key={name} value={name}>{name}</option>)}
                         <option value={OTHER_PLACE}>{onlyZone() ? OTHER_PLACE_LABEL : `${OTHER_PLACE_LABEL} in ${AREA_TOWN[listArea]}`}</option>
                       </optgroup>
                     ) : null}
@@ -709,8 +743,8 @@ export default function OnePageCheckout() {
                         area known the group held nothing and showed an empty "Everywhere else" heading (Dec 12 2026). */}
                     {(() => {
                       const rest = [
-                        ...PICKUP_PLACES.filter((p) => p.kind === 'airport' && !inAreaList(p.name)),
-                        ...(listArea ? PICKUP_PLACES.filter((p) => p.kind !== 'airport' && !inAreaList(p.name)) : []),
+                        ...PICKUP_PLACES.filter((p) => p.kind === 'airport' && offered(p.name) && !inAreaList(p.name)),
+                        ...(listArea ? PICKUP_PLACES.filter((p) => p.kind !== 'airport' && offered(p.name) && !inAreaList(p.name)) : []),
                       ]
                       return rest.length ? (
                         <optgroup label={listArea ? 'Everywhere else' : 'Airport'}>
@@ -724,9 +758,11 @@ export default function OnePageCheckout() {
                           {PICKUP_PLACES.filter((p) => !p.kind).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
                           <option value={OTHER_PLACE}>{OTHER_PLACE_LABEL}</option>
                         </optgroup>
-                        <optgroup label="Cruise port">
-                          {PICKUP_PLACES.filter((p) => p.kind === 'cruise').map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
-                        </optgroup>
+                        {PICKUP_PLACES.some((p) => p.kind === 'cruise' && offered(p.name)) ? (
+                          <optgroup label="Cruise port">
+                            {PICKUP_PLACES.filter((p) => p.kind === 'cruise' && offered(p.name)).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                          </optgroup>
+                        ) : null}
                       </>
                     )}
                   </SelectField>
@@ -738,7 +774,7 @@ export default function OnePageCheckout() {
                     <div style={{ marginTop: 12 }}>
                       {/* 200 is where the server cuts a pickup (app/api/checkout). */}
                       <TextField id="opc-pickup-name" fieldKey="pickupName" label="Hotel or villa name" value={otherName} error={errors.pickupName}
-                        onChange={typeOtherName} maxLength={200}
+                        onChange={typeOtherName} onBlur={() => leave('pickupName', otherName)} maxLength={200}
                         autoComplete="off" placeholder="e.g. the villa or Airbnb name"
                         hint="So your driver finds you. Add the area for a villa or a private home." />
                     </div>
@@ -876,7 +912,7 @@ export default function OnePageCheckout() {
               // here met a guest with a complete form with a red waiver error
               // on a box they had not seen yet (and counted it as a blocked
               // Pay). Check everything BUT the waiver; the Pay button checks it.
-              const missing = tourRules({ contact: form, pickup, tripDate, waiverAccepted: true }, zoneRule)
+              const missing = tourRules({ contact: form, pickup, tripDate, waiverAccepted: true }, zoneRule, spotRule)
               if (isDayOverLimit() || Object.keys(missing).length) { validate(); return }
               payCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }}>

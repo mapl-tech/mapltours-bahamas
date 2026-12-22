@@ -581,13 +581,12 @@ export default function GiftCardsView() {
                   <button
                     onClick={startPurchase}
                     disabled={!canPurchase}
-                    className="btn-primary"
+                    className={canPurchase || creating ? 'btn-primary' : 'btn-primary is-off'}
                     style={{
                       width: '100%', height: 48, marginTop: 24,
                       fontSize: 15, fontWeight: 700,
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                      opacity: canPurchase ? 1 : 0.5,
-                      cursor: canPurchase ? 'pointer' : 'not-allowed',
+                      cursor: canPurchase ? 'pointer' : creating ? 'progress' : 'not-allowed',
                     }}
                   >
                     {creating && <Loader2 size={16} className="spin" />}
@@ -870,7 +869,7 @@ export default function GiftCardsView() {
               style={{
                 height: 44, padding: '0 14px', fontSize: 14, fontWeight: 600,
                 borderRadius: 'var(--r-sm)', whiteSpace: 'nowrap',
-                opacity: balanceChecking || balanceCode.trim().length < 4 ? 0.5 : 1,
+                opacity: balanceChecking || balanceCode.trim().length < 4 ? 0.64 : 1,
               }}
             >
               {balanceChecking ? 'Checking…' : 'Check'}

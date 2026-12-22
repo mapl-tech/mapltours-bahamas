@@ -1,15 +1,16 @@
 import type { Metadata } from 'next'
+import { pageMetadata } from '@/lib/page-metadata'
+import { BRAND, CONTACT_EMAIL, SITE_HOST } from '@/lib/region'
 import EditorialPage, { Section } from '@/components/EditorialPage'
 import { ADMIN_CHARGE_PERCENT } from '@/lib/refund-pricing'
 
-export const metadata: Metadata = {
+// Through pageMetadata, as every page: the canonical, og:url and the share tags from the one site address (lib/region
+// SITE_HOST), never typed. A page that set its own alternates kept the layout's share tags, the home page's words.
+export const metadata: Metadata = pageMetadata({
   title: 'Terms of Service',
-  description:
-    'The terms that govern your use of MAPL Tours Bahamas, bookings, cancellations, liability, and your responsibilities as a traveler.',
-  alternates: {
-    canonical: 'https://mapltoursbahamas.com/terms',
-  },
-}
+  description: `The terms that govern your use of ${BRAND}, bookings, cancellations, liability, and your responsibilities as a traveler.`,
+  path: '/terms',
+})
 
 export default function TermsPage() {
   return (
@@ -20,7 +21,7 @@ export default function TermsPage() {
 
       <Section title="Agreement to terms">
         <p>
-          By accessing or using MAPL Tours Bahamas (mapltoursbahamas.com), you agree to be bound by these Terms of Service.
+          By accessing or using MAPL Tours Bahamas ({SITE_HOST}), you agree to be bound by these Terms of Service.
           If you do not agree to these Terms, please do not use the service. We may update these Terms from time to
           time and your continued use of the platform after changes are posted constitutes acceptance of the revised Terms.
         </p>
@@ -84,7 +85,7 @@ export default function TermsPage() {
           <li>Arrive on time and follow all reasonable safety instructions from your driver, host and venue staff.</li>
           <li>Carry valid travel documents and any insurance required for your activity. We strongly recommend personal travel insurance.</li>
           <li>Treat our partners, fellow travelers, and the Bahamian communities you visit with respect.</li>
-          <li>Raise anything to do with your booking with us at contact@mapltoursbahamas.com rather than with the driver or venue directly. We are your single point of contact before, during and after the trip, and we deal with our partners on your behalf.</li>
+          <li>Raise anything to do with your booking with us at {CONTACT_EMAIL} rather than with the driver or venue directly. We are your single point of contact before, during and after the trip, and we deal with our partners on your behalf.</li>
         </ul>
       </Section>
 
@@ -127,7 +128,7 @@ export default function TermsPage() {
 
       <Section title="Intellectual property">
         <p>
-          All content on mapltoursbahamas.com, including text, imagery, video, the MAPL Tours Bahamas name and logo, and the
+          All content on {SITE_HOST}, including text, imagery, video, the MAPL Tours Bahamas name and logo, and the
           underlying software, is owned by MAPL Tours Bahamas or licensed to us. You may not copy, reproduce, or commercially
           exploit any part of the platform without our written permission.
         </p>
@@ -143,8 +144,8 @@ export default function TermsPage() {
       <Section title="Contact">
         <p>
           Questions about these Terms? Email{' '}
-          <a href="mailto:contact@mapltoursbahamas.com" style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
-            contact@mapltoursbahamas.com
+          <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
+            {CONTACT_EMAIL}
           </a>
           .
         </p>

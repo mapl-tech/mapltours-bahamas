@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Car, Plane, PlaneLanding, PlaneTakeoff, Users } from 'lucide-react'
 import { useTransfersCart, type TransferCartItem } from '@/lib/transfers-cart'
-import { INCLUDED_WORDS, MAX_TRANSFER_PASSENGERS, ROUND_TRIP_DISCOUNT, driverCost, endWord, extraGuestWords, getTransferPrice, pickupLeadMinFor } from '@/lib/airport-transfers'
+import { INCLUDED_PASSENGERS, MAX_TRANSFER_PASSENGERS, ROUND_TRIP_DISCOUNT, driverCost, endWord, extraGuestWords, getTransferPrice, pickupLeadMinFor } from '@/lib/airport-transfers'
 import { TIME_LABEL } from '@/lib/region'
 import { leadTimeCutoff, leadHoursText } from '@/lib/booking-window'
 import { getStoredAttribution } from '@/lib/attribution'
@@ -26,7 +26,7 @@ import PaidAlready from '@/components/checkout/one-page/PaidAlready'
 import { useAuth } from '@/lib/supabase/auth-context'
 import { withAccountDetails } from '@/lib/account-details'
 import { useFreshAfterPaying } from '@/components/checkout/one-page/useFreshAfterPaying'
-import { awaitPayment, awaitedPayment, paymentHeard } from '@/lib/unsettled-payment'
+import { awaitPayment, awaitedPayment, paymentHeard, unheardOrders } from '@/lib/unsettled-payment'
 import AskFirst from '@/components/AskFirst'
 import { Card, SectionTitle, TextField, Stepper, Reassurance, LinkButton, focusFirstError } from '@/components/checkout/one-page/fields'
 import { useHydrated } from '@/components/checkout/one-page/useHydrated'
@@ -245,7 +245,7 @@ export default function OnePageTransfersCheckout() {
   // What this page has been issued so far: the intent to reuse, the request
   // on the wire, and the booking a POST for a changed ride must supersede
   // (see components/checkout/one-page/intent-session.ts).
-  const [session] = useState(() => createIntentSession<IntentResult>(awaitedPayment('transfer')))
+  const [session] = useState(() => createIntentSession<IntentResult>(awaitedPayment('transfer'), { unheard: unheardOrders('transfer') }))
   // The confirmation of a payment this tab never heard about, once the server says it went through.
   const [paidUrl, setPaidUrl] = useState<string | null>(null)
   const pricingKey = pricingKeyOf(body)
@@ -267,7 +267,7 @@ export default function OnePageTransfersCheckout() {
       })
       data = await res.json()
     } catch {
-      return { result: { error: PAYMENT_SERVICE_UNREACHABLE }, bookingId: null, reusable: false }
+      return { result: { error: PAYMENT_SERVICE_UNREACHABLE }, bookingId: null, reusable: false, lost: true }
     }
     // Same tested reading of the answer as the tour page (readCheckoutAnswer).
     // Rides carry no reward, so there is no reward box to untick.
@@ -495,15 +495,20 @@ export default function OnePageTransfersCheckout() {
               </div>
 
               <div>
-                <div className="opc-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <div className="opc-row" style={{ flexWrap: 'wrap' }}>
+                  {/* The question is longer than a one-word label, so on a narrow phone the stepper drops under it
+                      instead of squeezing it into a thin column. */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 160px' }}>
                     <Users size={18} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
                     <div>
-                      <span style={{ display: 'block', fontFamily: FONT, fontSize: 15, fontWeight: 600 }}>Passengers</span>
-                      <span style={{ display: 'block', fontFamily: FONT, fontSize: 13, color: 'var(--text-tertiary)' }}>{`Same fare for ${INCLUDED_WORDS.replace(/ guests?$/, '')} · each extra ${extraGuestWords(tripType)}`}</span>
+                      {/* A question, and no "same fare" line beside it while the fare covers the party: next to a
+                          count already filled in, "Same fare for 1 or 2" can read as "this does not matter". The
+                          driver needs the right count whatever the fare, and from the third person it changes it. */}
+                      <span id="opc-pax-label" style={{ display: 'block', fontFamily: FONT, fontSize: 15, fontWeight: 600 }}>How many people are riding?</span>
+                      {item.passengers > INCLUDED_PASSENGERS && <span style={{ display: 'block', fontFamily: FONT, fontSize: 13, color: 'var(--text-tertiary)' }}>{`Each person after ${INCLUDED_PASSENGERS} adds ${extraGuestWords(tripType)}`}</span>}
                     </div>
                   </div>
-                  <Stepper value={item.passengers} min={1} max={MAX_TRANSFER_PASSENGERS} onChange={(n) => reviseItem(item.id, { passengers: n })} label="Passengers" />
+                  <Stepper value={item.passengers} min={1} max={MAX_TRANSFER_PASSENGERS} onChange={(n) => reviseItem(item.id, { passengers: n })} label="Passengers" labelledBy="opc-pax-label" />
                 </div>
 
                 <div className="opc-row" style={{ alignItems: 'stretch', flexDirection: 'column', gap: 10 }}>

@@ -86,7 +86,7 @@ describe('the prices desk keeps a tour’s card as it is priced', () => {
   })
 
   test('the catalogue is priced for the group by its one region, and the desk opens each as it is', () => {
-    expect(experiences.map((e) => [e.id, kindOf(cardOf(e))])).toEqual([[201, 'area'], [202, 'area'], [203, 'area']])
+    expect(experiences.map((e) => [e.id, kindOf(cardOf(e))])).toEqual([[201, 'area'], [202, 'area'], [203, 'area'], [204, 'area']])
     for (const e of experiences) expect(draftOf(cardOf(e)).kind, e.title).toBe('area')
   })
 

@@ -214,11 +214,11 @@ describe('reading a checkout answer', () => {
 
   test('an already-paid booking goes to its own confirmation page and is never reused', () => {
     expect(readCheckoutAnswer({ alreadyPaid: true, bookingId: ID }, tour)).toMatchObject({
-      result: { navigate: `/checkout/confirm?booking_id=${ID}` }, reusable: false, bookingId: ID, untickReward: false,
+      result: { navigate: `/checkout/confirm?booking_id=${ID}&already=1` }, reusable: false, bookingId: ID, untickReward: false,
     })
     // The losing half of a double-submitted gift-covered cart answers both flags.
     expect(readCheckoutAnswer({ fullyCoveredByGift: true, alreadyPaid: true, bookingId: ID }, ride).result)
-      .toEqual({ navigate: `/transfers/confirm?booking_id=${ID}` })
+      .toEqual({ navigate: `/transfers/confirm?booking_id=${ID}&already=1` })
   })
 
   test('a booking the gift card settled navigates, carrying the gift figure', () => {

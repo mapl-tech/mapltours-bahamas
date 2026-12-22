@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import Arrow from '@/components/ui/Arrow'
-import { PARTNER_RATING, PARTNER_REVIEWS, type PartnerReview } from '@/lib/partner-reviews'
+import { PARTNER_LISTING, PARTNER_RATING, PARTNER_REVIEWS, type PartnerReview } from '@/lib/partner-reviews'
 
 /**
  * Our local team's reviews, on /transfers and every hotel page under the quote card and its trust strip, and on
@@ -11,7 +11,9 @@ import { PARTNER_RATING, PARTNER_REVIEWS, type PartnerReview } from '@/lib/partn
  * A dark band in the site's own colours (the owner's wish for the sister site, Dec 12 2026, sending a dark
  * testimonials carousel: "We can do something similar to this big branded for site"). Not drawn here until the
  * local team has reviews to show (lib/partner-reviews). Built from Sentinel's notes on that kind of carousel and on reviews beside a booking:
- *   - the rating is the headline's proof, a 5.0 between laurels, said in words to a screen reader;
+ *   - the rating is the headline's proof, a 5.0 between laurels, said in words to a screen reader, with the listing's
+ *     count of reviews where it has been read; with no score (PARTNER_RATING null), the line says only whose reviews
+ *     these are, with no number;
  *   - the phrase a skimmer should catch is set heavier, the words unchanged (`highlight` in lib/partner-reviews);
  *   - a review runs to five lines, so the cards share the height of a typical review rather than the longest; where
  *     the browser finds more (measured, never guessed from its length), "Read more" opens it in place, and only that
@@ -150,7 +152,7 @@ function Card({ r, id, cut, open, inView, onToggle }: {
           <span className="rv-avatar" aria-hidden="true">{r.name.charAt(0)}</span>
           <span className="rv-id">
             <span className="rv-name">{r.name}</span>
-            <span className="rv-src">{r.translated ? `${PARTNER_RATING?.site} review, translated from ${r.translated}` : `${PARTNER_RATING?.site} review`}</span>
+            <span className="rv-src">{r.translated ? `${PARTNER_LISTING?.site} review, translated from ${r.translated}` : `${PARTNER_LISTING?.site} review`}</span>
           </span>
         </figcaption>
       </figure>
@@ -177,12 +179,12 @@ interface BandProps {
   action?: ReviewAction
 }
 
-/** The band, or nothing while there are no reviews to show (lib/partner-reviews). */
+/** The band, or nothing while there are no reviews to show, or no listing to say they are from (lib/partner-reviews). */
 export default function ReviewCarousel(props: BandProps) {
-  return PARTNER_REVIEWS.length && PARTNER_RATING ? <ReviewBand {...props} rating={PARTNER_RATING} /> : null
+  return PARTNER_REVIEWS.length && PARTNER_LISTING ? <ReviewBand {...props} listing={PARTNER_LISTING} rating={PARTNER_RATING} /> : null
 }
 
-function ReviewBand({ headingId = 'rv-h', className = '', action, rating }: BandProps & { rating: NonNullable<typeof PARTNER_RATING> }) {
+function ReviewBand({ headingId = 'rv-h', className = '', action, listing, rating }: BandProps & { listing: NonNullable<typeof PARTNER_LISTING>; rating: typeof PARTNER_RATING }) {
   const railId = useId()
   const railRef = useRef<HTMLUListElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -324,19 +326,28 @@ function ReviewBand({ headingId = 'rv-h', className = '', action, rating }: Band
           <h2 id={headingId} className="rv-title">
             Travelers highly <span className="rv-accent">recommend</span>{'\u00A0'}our local team.
           </h2>
-          <p className="rv-rating">
-            {/* The score between its laurels, in a box of its own so the line under it never pushes them apart. */}
-            <span className="rv-seal">
-              <Laurel side="left" />
-              <span className="rv-score">
-                {rating.score}
-                <span className="visually-hidden"> out of 5</span>
+          {rating ? (
+            <p className="rv-rating">
+              {/* The score between its laurels, in a box of its own so the line under it never pushes them apart. */}
+              <span className="rv-seal">
+                <Laurel side="left" />
+                <span className="rv-score">
+                  {rating.score}
+                  <span className="visually-hidden"> out of 5</span>
+                </span>
+                <span className="rv-stars" aria-hidden="true"><Star /><Star /><Star /><Star /><Star /></span>
+                <Laurel side="right" />
+              </span>{' '}
+              <span className="rv-rating-text">
+                {rating.count ? `on ${listing.site}, ${rating.count} reviews of the team that drives you` : `${listing.site} rating of the team that drives you`}
               </span>
-              <span className="rv-stars" aria-hidden="true"><Star /><Star /><Star /><Star /><Star /></span>
-              <Laurel side="right" />
-            </span>{' '}
-            <span className="rv-rating-text">on {rating.site}, {rating.count} reviews of the team that drives you</span>
-          </p>
+            </p>
+          ) : (
+            // No score read from the listing: whose reviews these are, and no number.
+            <p className="rv-rating rv-rating--plain">
+              <span className="rv-rating-text">Reviews on {listing.site} of the team that drives you, quoted word for word</span>
+            </p>
+          )}
         </div>
 
         <div className="rv-stage" ref={stageRef}>
@@ -344,7 +355,7 @@ function ReviewBand({ headingId = 'rv-h', className = '', action, rating }: Band
             <Chevron dir="left" />
           </button>
           {/* Focusable and named, so the keyboard can scroll it as a swipe does. */}
-          <ul id={railId} ref={railRef} className="rv-rail" tabIndex={0} aria-label={`${PARTNER_RATING?.site} reviews of our local team`} onScroll={onScroll}>
+          <ul id={railId} ref={railRef} className="rv-rail" tabIndex={0} aria-label={`${listing.site} reviews of our local team`} onScroll={onScroll}>
             {PARTNER_REVIEWS.map((r, i) => (
               <Card
                 key={r.reviewer}

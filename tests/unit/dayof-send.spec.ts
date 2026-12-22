@@ -425,8 +425,10 @@ describe('a change saved while the run was working', () => {
   })
 
   test('the driver taken off a ride more than six hours away: nothing is sent, the claim is released', async () => {
-    // Closer than that it goes without one (tests/unit/dayof-no-driver.spec.ts).
-    const row = booking({ booking_items: [{ ...(booking().booking_items as Row[])[0], arrival_at: legIso(10) }] })
+    // Closer than that it goes without one (tests/unit/dayof-no-driver.spec.ts). Fourteen hours, not ten: from 8 PM a ride
+    // up to 13 hours away the next morning goes without one too (lib/dayof-rules sendsWithoutDriver), so ten failed every
+    // evening. Fourteen is always today or tomorrow, and never inside either rule.
+    const row = booking({ booking_items: [{ ...(booking().booking_items as Row[])[0], arrival_at: legIso(14) }] })
     const res = await send(fakeSvc({ status: 'paid', fresh: { driver_name: null, driver_phone: null } }, row), row)
     expect(res.ok).toBe(false)
     expect(res.skipped).toMatch(/driver not assigned yet/)

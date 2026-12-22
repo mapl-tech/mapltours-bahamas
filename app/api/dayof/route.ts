@@ -2,7 +2,7 @@ import { wallIso } from '@/lib/local-time'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstLeg } from '@/lib/dispatch'
-import { isDue, blockedReason, sendDayOf, localDateKey, localHour, legInstantMs, type Leg, type DayOfResult } from '@/lib/dayof'
+import { isDue, blockedReason, sendDayOf, unprovenDayOf, dayOfEmailName, localDateKey, localHour, legInstantMs, type Leg, type DayOfResult } from '@/lib/dayof'
 
 /**
  * Hourly job: send each guest their day-of-travel details.
@@ -31,6 +31,8 @@ export const dynamic = 'force-dynamic'
 
 /** Look-ahead window for candidate rows. `isDue` makes the real decision. */
 const HORIZON_DAYS = 2
+/** A request may be ended at 10 seconds (lib/email/announce). An email takes 3.5 at most beside its few reads, so none is begun after this: the next run is an hour away and takes the rest. */
+const LAST_SEND_STARTS_MS = 5_000
 
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET
@@ -71,13 +73,15 @@ export async function GET(request: NextRequest) {
   const wall = wallIso
   const legIds = new Set<string>()
   for (const col of ['arrival_at', 'departure_at'] as const) {
-    const { data: legs } = await svc
+    const { data: legs, error: legsErr } = await svc
       .from('booking_items')
       .select('booking_id')
       .eq('item_type', 'transfer')
       .gte(col, wall(from))
       .lte(col, wall(to))
       .limit(2000)
+    // A run that could not read its rides has not found that there are none.
+    if (legsErr) return NextResponse.json({ error: 'query failed', detail: legsErr.message }, { status: 500 })
     for (const l of legs ?? []) if (l.booking_id) legIds.add(l.booking_id as string)
   }
 
@@ -100,6 +104,10 @@ export async function GET(request: NextRequest) {
 
   const results: DayOfResult[] = []
   const considered: { bookingId: string; leg: Leg; at: string; reason: string }[] = []
+  /** Due, and left for the next run: there was no time to begin them. */
+  let deferred = 0
+  // Marked as sent by a run that was cut off before it sent (lib/dayof).
+  const unproven = await unprovenDayOf(svc, rows ?? [], nowMs)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (const b of (rows ?? []) as any[]) {
@@ -115,7 +123,8 @@ export async function GET(request: NextRequest) {
         continue
       }
       const blocked = blockedReason(b, leg)
-      if (blocked) {
+      const again = blocked === 'already sent' && unproven.has(dayOfEmailName(b.id, leg))
+      if (blocked && !again) {
         considered.push({ bookingId: b.id, leg, at, reason: blocked })
         continue
       }
@@ -123,7 +132,11 @@ export async function GET(request: NextRequest) {
         results.push({ ok: true, bookingId: b.id, leg, sentTo: `${b.email} (dry run, not sent)` })
         continue
       }
-      results.push(await sendDayOf(svc, b, leg))
+      if (Date.now() - nowMs > LAST_SEND_STARTS_MS) {
+        deferred += 1
+        continue
+      }
+      results.push(await sendDayOf(svc, b, leg, again ? { unproven: true } : {}))
     }
   }
 
@@ -140,6 +153,7 @@ export async function GET(request: NextRequest) {
     localHour: localHour(nowMs),
     scanned: (rows ?? []).length,
     sent,
+    deferred,
     results,
     // Only useful when debugging why nothing went out.
     ...(dry ? { considered } : {}),

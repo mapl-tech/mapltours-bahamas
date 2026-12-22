@@ -67,6 +67,9 @@ export function askedLine(row: Row): string | null {
   return `Asked ${when}, ${side} the ${CANCELLATION_WINDOW_HOURS}-hour window.`
 }
 
+/** Approved, and something of it has not gone yet: money, or an email about it (lib/refund-finish). */
+const isUnfinished = (row: Row): boolean => row.refund_state === 'approved' && row.refund_settled_at === null
+
 function guestName(row: Row): string {
   return [row.first_name, row.last_name].filter(Boolean).join(' ') || 'Traveler'
 }
@@ -149,14 +152,16 @@ function RequestCard({ row, onDecided }: { row: Row; onDecided: (message: string
       setFinished(message)
       onDecided(message)
     } catch {
-      setError('Network error. Nothing was decided; try again.')
+      setError('No answer came back. Press the button again: it carries on from where it stopped, and nothing is paid twice.')
     } finally {
       setBusy(false)
     }
   }
 
+  // It read "Refunded" about money nobody had sent.
+  const unfinished = isUnfinished(row)
   const outcome = state === 'approved'
-    ? { kicker: null, amount: money(row.refund_amount ?? split.total), quiet: false, badge: { cls: 'adm-badge--ok', text: 'Refunded' } }
+    ? { kicker: null, amount: money(row.refund_amount ?? split.total), quiet: false, badge: unfinished ? { cls: 'adm-badge--warn', text: 'Not finished' } : { cls: 'adm-badge--ok', text: 'Refunded' } }
     : state === 'declined'
       ? { kicker: 'Asked for', amount: money(split.total), quiet: true, badge: { cls: 'adm-badge--bad', text: 'Declined' } }
       : { kicker: 'To refund', amount: money(split.total), quiet: false, badge: null }
@@ -190,7 +195,11 @@ function RequestCard({ row, onDecided }: { row: Row; onDecided: (message: string
           </p>
         )}
 
-        {row.refund_decline_reason && (
+        {unfinished && (
+          <p className="adm-help adm-help--warn">Part of this refund, or an email about it, has not gone yet. It is tried again every fifteen minutes, and you will be emailed if it cannot be finished.</p>
+        )}
+
+        {state === 'declined' && row.refund_decline_reason && (
           <p className="adm-block"><span className="adm-block-label">Reason given</span>{row.refund_decline_reason}</p>
         )}
 
@@ -260,8 +269,10 @@ export default function RefundQueue({ rows }: { rows: Row[] }) {
   const [decidedLimit, setDecidedLimit] = useState(DECIDED_PAGE)
   const waitingHeading = useRef<HTMLHeadingElement>(null)
   const pending = rows.filter((r) => r.refund_state === 'requested')
+  // What is not finished first, then the latest decision.
   const decided = rows.filter((r) => r.refund_state !== 'requested')
-  const approved = decided.filter((r) => r.refund_state === 'approved')
+    .sort((a, b) => Number(isUnfinished(b)) - Number(isUnfinished(a)) || String(b.refund_decided_at ?? '').localeCompare(String(a.refund_decided_at ?? '')))
+  const approved = decided.filter((r) => r.refund_state === 'approved' && !isUnfinished(r))
   const toRefund = pending.reduce((s, r) => s + refundSplit(r).total, 0)
   const refunded = approved.reduce((s, r) => s + Number(r.refund_amount ?? refundSplit(r).total), 0)
 
@@ -275,7 +286,7 @@ export default function RefundQueue({ rows }: { rows: Row[] }) {
   const stats = [
     { label: 'Awaiting decision', value: String(pending.length), sub: `${money(toRefund)} USD to refund` },
     { label: 'Refunded', value: String(approved.length), sub: `${money(refunded)} USD sent back` },
-    { label: 'Declined', value: String(decided.length - approved.length), sub: `of ${decided.length} decided` },
+    { label: 'Declined', value: String(decided.filter((r) => r.refund_state === 'declined').length), sub: `of ${decided.length} decided` },
   ]
 
   return (

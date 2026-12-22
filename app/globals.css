@@ -635,21 +635,21 @@ h5, h6 { letter-spacing: -0.01em; }
 }
 
 /* ── Popular destinations (components/DestinationRail) ──
-   Each place is one tile, once. Below 1024px the list scrolls sideways with snap points (a swipe, a trackpad, the
-   keyboard), each tile stopping at the heading's edge, the next one peeking in; the buttons move one tile. From 1024px
-   the tiles stand in rows of up to four inside the page's content edges, the buttons hidden; a last row of three fills
-   the width too (the seven areas are four over three). --dest-gutter is the .container's own padding at each width
-   (more once the window is wider than its 1832px); --dest-n, the tiles in a row, is set on the section. */
+   A row that never ends, at every width (owner, Dec 20 2026: "Popular destinations can infinite scroll"): the list,
+   and once the page is live three copies of it either side (DestinationRail). It scrolls sideways with snap points (a
+   swipe, a trackpad, the keyboard), each tile stopping at the heading's edge with the next one peeking in, and runs out
+   to the window's edges; past the page's 1832px it keeps to the page's column and fades at both ends. Seven tiles are
+   wider than any window it stands in, so no place shows twice at once. --dest-gutter is the .container's own padding. */
 .dest-rail {
   --dest-w: 200px;
   --dest-gap: 12px;
   --dest-pad: 16px;
-  /* A percentage here is of the full-width list, where it is used. */
-  --dest-gutter: max(var(--dest-pad), env(safe-area-inset-left, 0px), calc((100% - 1832px) / 2 + var(--dest-pad)));
+  --dest-gutter: max(var(--dest-pad), env(safe-area-inset-left, 0px));
 }
 @media (min-width: 768px) { .dest-rail { --dest-w: 280px; --dest-pad: 24px; } }
 @media (min-width: 1024px) { .dest-rail { --dest-pad: 32px; --dest-gap: 16px; } }
-@media (min-width: 1536px) { .dest-rail { --dest-pad: 48px; --dest-gap: 24px; } }
+/* 300px tiles from 1536px: six places at 280 came to 1824px, under the row's 1832, so one could show twice. */
+@media (min-width: 1536px) { .dest-rail { --dest-w: 300px; --dest-pad: 48px; --dest-gap: 24px; } }
 .dest-rail__head {
   display: flex;
   align-items: center;
@@ -659,7 +659,7 @@ h5, h6 { letter-spacing: -0.01em; }
 }
 .dest-rail__title { margin: 0; }
 .dest-rail__controls { display: flex; gap: 8px; flex-shrink: 0; }
-/* Where every tile already fits (a wide tablet), there is nothing to move: no buttons. */
+/* Where every tile already fits, there is nothing to move: no buttons. */
 .dest-rail__controls[hidden] { display: none; }
 .dest-rail__btn {
   width: 44px;
@@ -672,47 +672,53 @@ h5, h6 { letter-spacing: -0.01em; }
   border: 1px solid var(--border-strong);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 .dest-rail__btn--next { background: var(--accent); border-color: var(--accent); color: #fff; } /* navigation is the deep aqua: the gold is kept for booking */
 @media (hover: hover) {
-  .dest-rail__btn:hover:not(:disabled) { background: var(--surface); color: var(--text-primary); }
-  .dest-rail__btn--next:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+  .dest-rail__btn:hover { background: var(--surface); color: var(--text-primary); }
+  .dest-rail__btn--next:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
 }
-/* At an end the button is plainly off (not just paler): the outline and its arrow, at the same contrast. */
-.dest-rail__btn:disabled { cursor: default; background: transparent; border-color: var(--border-strong); color: var(--text-secondary); opacity: 0.45; }
 .dest-rail__btn:focus-visible { border-radius: 50%; }
-.dest-rail__list {
+.dest-rail__track {
+  position: relative; /* the lists are measured from here (DestinationRail) */
   display: flex;
   gap: var(--dest-gap);
-  margin: 0;
+  max-width: 1832px;
+  margin: 0 auto;
   /* Room above and below the tiles for the focus ring and the shadow; the sides line the first tile up with the heading. */
   padding: 10px var(--dest-gutter);
-  list-style: none;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  overflow-anchor: none;
   scroll-snap-type: x mandatory;
   scroll-padding-inline: var(--dest-gutter);
   scrollbar-width: none;
 }
-.dest-rail__list::-webkit-scrollbar { display: none; }
-.dest-rail__item { flex: 0 0 var(--dest-w); width: var(--dest-w); scroll-snap-align: start; }
-@media (min-width: 1024px) {
-  .dest-rail__controls { display: none; }
-  .dest-rail__list {
-    display: grid;
-    grid-template-columns: repeat(var(--dest-n, 3), minmax(0, 1fr));
-    overflow: visible;
-    scroll-snap-type: none;
+.dest-rail__track::-webkit-scrollbar { display: none; }
+/* On a phone the tile before the first shows only 4px past the gutter (16px less the 12px gap), which reads as a flaw,
+   not as more to come: it is faded out there. From 768px its 12 to 24px read as the row going on, and stay. */
+@media (max-width: 767px) {
+  .dest-rail__track {
+    -webkit-mask-image: linear-gradient(90deg, transparent calc(var(--dest-gutter) - var(--dest-gap)), #000 var(--dest-gutter));
+    mask-image: linear-gradient(90deg, transparent calc(var(--dest-gutter) - var(--dest-gap)), #000 var(--dest-gutter));
   }
-  .dest-rail__item { width: auto; }
-  .dest-rail .dest-card { aspect-ratio: 4 / 3; }
-  /* Seven places: four, then three across the same width, each row's tiles the same height (4:3 over 16:9). */
-  .dest-rail[data-count="7"] .dest-rail__list { grid-template-columns: repeat(12, minmax(0, 1fr)); row-gap: var(--dest-gap); }
-  .dest-rail[data-count="7"] .dest-rail__item { grid-column: span 3; }
-  .dest-rail[data-count="7"] .dest-rail__item:nth-child(n + 5) { grid-column: span 4; }
-  .dest-rail[data-count="7"] .dest-rail__item:nth-child(n + 5) .dest-card { aspect-ratio: 16 / 9; }
 }
+@media (min-width: 1833px) {
+  .dest-rail__track {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--dest-gutter), #000 calc(100% - var(--dest-gutter)), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 var(--dest-gutter), #000 calc(100% - var(--dest-gutter)), transparent);
+  }
+}
+.dest-rail__list {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--dest-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dest-rail__item { flex: 0 0 var(--dest-w); width: var(--dest-w); scroll-snap-align: start; }
 .dest-card {
   position: relative;
   display: block;
@@ -774,6 +780,108 @@ h5, h6 { letter-spacing: -0.01em; }
   .dest-card:hover img { transform: none; }
 }
 
+/* ── A Taste of Nassau (components/TasteOfNassau) ──
+   Restaurants we recommend (lib/restaurants), on the dark ground between Popular destinations and Private tours, which
+   took the light ground (owner, Dec 21 2026: "place A Taste of Nassau before experiences on the home page and switch
+   the background images"), so light and dark still take turns down the page. A row that scrolls sideways with snap
+   points as Popular destinations does (its buttons are that rail's, .dest-rail__btn, in the dark's colours below),
+   without its endless copies. Each card's one action is directions in Google Maps: nothing here is booked. The cards
+   are the dark's raised step (--bg-dark-warm), as the Jamaica site's are; the eyebrow, the dish, the links and the
+   focus ring are the light aqua (--accent-on-dark), never the deep aqua of the light ground. */
+.taste {
+  --taste-w: min(82vw, 300px);
+  --taste-gap: 12px;
+  --taste-pad: 16px;
+  --taste-gutter: max(var(--taste-pad), env(safe-area-inset-left, 0px));
+  background: var(--bg-dark);
+}
+@media (min-width: 768px) { .taste { --taste-w: 320px; --taste-pad: 24px; } }
+@media (min-width: 1024px) { .taste { --taste-pad: 32px; --taste-gap: 16px; } }
+@media (min-width: 1536px) { .taste { --taste-pad: 48px; --taste-gap: 24px; } }
+.taste__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+/* On a phone the lead keeps the width and the two arrows take their own row, together on the right, as the reviews'
+   do (owner, Dec 12 2026: "On mobile I want the arrows to be together on the right"). */
+@media (max-width: 767px) {
+  .taste__head { flex-wrap: wrap; row-gap: 12px; }
+  .taste__head > div:first-child { flex: 1 1 100%; }
+  .taste__head .dest-rail__controls { margin-left: auto; }
+}
+.taste__eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0 0 8px;
+  font-family: var(--font-dm-sans); font-weight: 600; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent-on-dark);
+}
+.taste__title {
+  margin: 0; font-family: var(--font-dm-sans); font-weight: 700; font-size: var(--fs-h2); line-height: 1.15;
+  letter-spacing: -0.02em; color: #fff;
+}
+.taste__lead { margin: 10px 0 0; max-width: 540px; font-family: var(--font-dm-sans); font-size: 16px; line-height: 1.55; color: var(--text-on-dark-2); }
+/* The rail's buttons on the dark, as the other dark rails draw theirs: Previous a light ring, Next the light aqua with
+   the dark's ink. Navigation, never the booking gold. */
+.taste .dest-rail__btn { border-color: rgba(255,255,255,0.15); color: var(--text-on-dark-2); }
+.taste .dest-rail__btn--next { background: var(--accent-on-dark); border-color: var(--accent-on-dark); color: var(--bg-dark); }
+@media (hover: hover) {
+  .taste .dest-rail__btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+  .taste .dest-rail__btn--next:hover { background: var(--brand-shallow); border-color: var(--brand-shallow); color: var(--bg-dark); }
+}
+.taste__track {
+  display: flex;
+  gap: var(--taste-gap);
+  max-width: 1832px;
+  margin: 0 auto;
+  /* Room above and below the cards for the focus ring; the sides line the first card up with the heading. */
+  padding: 18px var(--taste-gutter) 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--taste-gutter);
+  scrollbar-width: none;
+  list-style: none;
+}
+.taste__track::-webkit-scrollbar { display: none; }
+.taste__item { flex: 0 0 var(--taste-w); width: var(--taste-w); scroll-snap-align: start; display: flex; }
+.taste-card {
+  display: flex; flex-direction: column; width: 100%;
+  border-radius: var(--r-xl); overflow: hidden;
+  /* Safari leaks a photo past rounded corners without its own layer. */
+  transform: translateZ(0);
+  background: var(--bg-dark-warm); border: 1px solid var(--border-on-dark);
+}
+.taste-card__photo { position: relative; aspect-ratio: 4 / 3; background: rgba(255,255,255,0.06); overflow: hidden; }
+/* The area on its own plate over the photo's foot, as .dest-card__text draws one, so white words read even where
+   the dish is white. */
+.taste-card__area {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
+  display: flex; align-items: center; gap: 5px; padding: 30px 14px 11px;
+  font-family: var(--font-dm-sans); font-size: 13px; font-weight: 600; line-height: 1.3; color: #fff;
+  background: linear-gradient(0deg, rgba(0,0,0,0.62) 0, rgba(0,0,0,0.62) 42%, rgba(0,0,0,0.3) 72%, rgba(0,0,0,0) 100%);
+}
+.taste-card__body { display: flex; flex-direction: column; flex: 1; padding: 16px 18px 8px; }
+.taste-card__name { margin: 0 0 4px; font-family: var(--font-dm-sans); font-weight: 700; font-size: 17px; line-height: 1.3; color: #fff; }
+.taste-card__dish { margin: 0 0 8px; font-family: var(--font-dm-sans); font-weight: 600; font-size: 14px; line-height: 1.4; color: var(--accent-on-dark); }
+.taste-card__text { margin: 0 0 6px; font-family: var(--font-dm-sans); font-size: 14px; line-height: 1.5; color: var(--text-on-dark-2); }
+.taste-card__link {
+  margin-top: auto; align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 4px; min-height: 44px;
+  font-family: var(--font-dm-sans); font-weight: 600; font-size: 14px; color: var(--accent-on-dark);
+  text-decoration: underline; text-underline-offset: 3px;
+}
+@media (hover: hover) { .taste-card__link:hover { color: #fff; } }
+.taste__foot {
+  margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px;
+  font-family: var(--font-dm-sans); font-size: 14px; line-height: 1.5; color: var(--text-on-dark-2);
+}
+.taste__foot p { margin: 0; }
+.taste__tour { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; color: var(--accent-on-dark); }
+@media (hover: hover) { .taste__tour:hover { color: #fff; } }
+
+/* The partner page's photo: its words stand at the foot of it, over the deep end of the shade. On a phone they fill the
+   photo, so the shade is deep behind all of them: the headline stood on the sunset's bright sky (Dec 21 2026). */
+.partner-shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(23,22,20,0.88) 0%, rgba(23,22,20,0.45) 55%, rgba(23,22,20,0.30) 100%); }
+@media (max-width: 767px) {
+  .partner-shade { background: linear-gradient(0deg, rgba(23,22,20,0.90) 0%, rgba(23,22,20,0.66) 50%, rgba(23,22,20,0.60) 86%, rgba(23,22,20,0.45) 100%); }
+}
+
 /* The home page's headline: the country's name never splits across lines. On a phone it stands on a line of its own,
    sized so "beyond the resort." fits under it whole from 360px up. */
 .hero-title { font-size: clamp(2.75rem, 7vw, 6rem); }
@@ -797,23 +905,6 @@ h5, h6 { letter-spacing: -0.01em; }
 @media (hover: hover) { .explore-ride__cta:hover { background: var(--cta-hover); } }
 @media (max-width: 767px) { .explore-ride { margin-top: 32px; padding: 22px 20px; } .explore-ride__cta { width: 100%; } }
 
-/* Three guides (components/FeedView GuidesSection): photo over title from a tablet up, photo beside title on a phone. */
-.home-guides { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.home-guide { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 14px; min-height: 88px; color: var(--text-primary); border-radius: var(--r-lg); }
-.home-guide__photo { position: relative; display: block; overflow: hidden; border-radius: var(--r-lg); background: var(--surface); aspect-ratio: 5 / 4; transform: translateZ(0); }
-.home-guide__photo img { transition: transform var(--dur-slow) var(--ease-out); }
-@media (hover: hover) { .home-guide:hover .home-guide__photo img { transform: scale(1.04); } .home-guide:hover .home-guide__title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
-.home-guide__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.home-guide__title { font-family: var(--font-dm-sans); font-size: 16px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
-.home-guide__meta { font-family: var(--font-dm-sans); font-size: 13px; line-height: 1.4; color: var(--text-tertiary); }
-@media (min-width: 768px) {
-  .home-guides { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-  .home-guide { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 14px; }
-  .home-guide__photo { aspect-ratio: 3 / 2; border-radius: var(--r-xl); }
-  .home-guide__title { font-size: 18px; }
-}
-@media (prefers-reduced-motion: reduce) { .home-guide__photo img, .home-guide:hover .home-guide__photo img { transition: none; transform: none; } }
-
 /* Trending grid */
 .grid-trending {
   display: grid;
@@ -824,8 +915,9 @@ h5, h6 { letter-spacing: -0.01em; }
   .grid-trending {
     grid-template-columns: 1.8fr 1fr 1fr;
   }
-  /* Three tours: the lead one large, the other two stacked beside it. */
+  /* Three tours: the lead one large, the other two stacked beside it. Four: two by two, all the same shape. */
   .grid-trending[data-count="3"] { grid-template-columns: 1.6fr 1fr; }
+  .grid-trending[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Feature grid */
@@ -1233,6 +1325,12 @@ h5, h6 { letter-spacing: -0.01em; }
   box-shadow: var(--shadow-md);
 }
 .btn-primary:active { transform: scale(0.98); }
+/* A main button still waiting for something ("Select a destination to continue", a gift card's price before the
+   addresses are in): a quiet plate with its words at full strength, because the words are what the guest needs. Faded
+   with the whole button, as these two were, white on the aqua all but vanished (Dec 21 2026 contrast check). */
+.btn-primary.is-off, .btn-primary.is-off:hover, .btn-primary.is-off:active {
+  background: var(--surface); color: var(--text-tertiary); box-shadow: inset 0 0 0 1px var(--border-strong); transform: none;
+}
 
 .btn-outline {
   display: inline-flex;
@@ -1342,7 +1440,7 @@ h5, h6 { letter-spacing: -0.01em; }
   transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 .opc-code-apply[data-ready="true"] { background: var(--text-primary); color: #fff; }
-.opc-code-apply:disabled { cursor: default; opacity: 0.55; }
+.opc-code-apply:disabled { cursor: default; opacity: 0.64; } /* faded, and still read */
 .opc-code-apply:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .opc-code-apply { transition: none; } }
 
@@ -1388,7 +1486,8 @@ h5, h6 { letter-spacing: -0.01em; }
 /* On the dark sections the light accent reads better than the aqua (9.2:1 against 3.1). */
 .footer :focus-visible,
 [style*="--bg-dark"] :focus-visible,
-.fare-section :focus-visible {
+.fare-section :focus-visible,
+.taste :focus-visible {
   outline-color: var(--gold-warm) !important;
 }
 
@@ -1962,9 +2061,9 @@ button:hover > .reel-action-disc {
   border-color: rgba(23, 22, 20, 0.32) !important;
   box-shadow: 0 2px 8px rgba(23, 22, 20, 0.12) !important;
 }
-/* Warm placeholder at >= 4.5:1 (the gray-400 default measured 2.41:1) */
+/* The warm hint every other field uses, dark enough on this field's grey (the gray-400 default measured 2.41:1) */
 .login-field::placeholder {
-  color: #6E6C67;
+  color: var(--text-tertiary);
   opacity: 1;
 }
 @media (max-width: 640px) {
@@ -1981,7 +2080,8 @@ button:hover > .reel-action-disc {
 /* Hero CTA hover states (audit measured both as hover-inert) */
 .hero-cta-primary:hover { filter: brightness(1.07); transform: translateY(-1px); }
 .hero-cta-primary:active { transform: translateY(0) scale(0.98); }
-.hero-cta-ghost:hover { background: rgba(255,255,255,0.26) !important; border-color: rgba(255,255,255,0.75) !important; }
+/* Darker glass and a brighter edge, not lighter glass: over the film's bright water more white took the words away. */
+.hero-cta-ghost:hover { background: rgba(0,0,0,0.22) !important; border-color: rgba(255,255,255,0.9) !important; }
 
 /* ═══════════════════════════════════════════
    PACKAGES, ready-made days
@@ -4635,11 +4735,18 @@ a.pf-stat:hover { background: var(--surface); }
 .pc-card .btn-primary, .pc-card .btn-outline { width: 100%; height: 48px !important; font-size: 1rem !important; font-weight: 600; }
 .pc-card .btn-outline { margin-top: 8px; }
 .pc-note { font-family: var(--font-dm-sans); font-size: 1rem; line-height: 1.5; color: var(--text-tertiary); margin: 16px 0 0; }
-.pc-help a { color: var(--text-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.pc-help a, .pc-already a { color: var(--text-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .pc-help {
   font-family: var(--font-dm-sans); font-size: 1rem; line-height: 1.55; color: var(--text-secondary);
-  max-width: 32.5rem; margin: 24px auto 0;
+  max-width: 32.5rem; margin: 24px auto 0; text-wrap: balance;
 }
+/* Above a confirmation reached by a Pay that was not needed (AlreadyPaidNote). */
+.pc-already {
+  max-width: 35rem; margin: 0 auto 32px; padding: 16px 20px; text-align: center; text-wrap: balance;
+  border-radius: var(--r-md); border: 1px solid var(--border-strong); background: #fff;
+  font-family: var(--font-dm-sans); font-size: 1rem; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere;
+}
+.pc-already strong { color: var(--text-primary); font-weight: 700; }
 @keyframes pcRise { from { transform: translateY(8px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pc-card { animation: none; } }
 
@@ -6007,6 +6114,8 @@ p.fm-diff-row { margin: 0; }
 .comment-action::after { content: ''; position: absolute; top: -10px; bottom: -18px; left: 50%; width: max(100%, 44px); transform: translateX(-50%); }
 .comment-notice { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.86); font: 400 13.5px/1.45 var(--font-dm-sans); }
 .comment-error { margin: 0; color: var(--error-on-dark); font: 500 13px/1.45 var(--font-dm-sans); }
+/* The hint in the comment box ("Sign in to comment..."), light enough on the reel's dark panels: Tailwind's grey was not. */
+.comment-input::placeholder { color: rgba(255, 255, 255, 0.72); opacity: 1; }
 
 /* The nav: the count of new mentions on the account avatar and the phone's
    Menu button, and beside Profile in both menus. Gold ink on gold is 10.1:1. */
@@ -6687,6 +6796,37 @@ h2.ref-progress-label:focus { outline: none; }
   .area-sheet[open], .area-sheet[open]::backdrop { animation: none; }
 }
 
+/* ── "Staying elsewhere?" (components/ElsewhereSheet) ──────────────────────
+   The area sheet's shape and its one 20px left edge. What the price already
+   covers comes first, then a short form; the answer takes the form's place. */
+/* No line of these short sentences ends on a word by itself. */
+.else-sheet .area-sheet-sub, .else-ask, .else-note { text-wrap: balance; }
+/* Japanese breaks between phrases where the browser can, not inside a word. */
+.else-sheet:lang(ja) { word-break: auto-phrase; }
+.else-list { list-style: none; margin: 8px 20px 0; padding: 0; display: grid; gap: 8px; font-size: 16px; line-height: 1.4; }
+.else-list li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; }
+.else-list svg { margin-top: 2px; color: var(--accent); }
+.else-form { margin: 16px 20px 0; padding-top: 16px; border-top: 1px solid var(--border); display: grid; gap: 14px; }
+.else-ask { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.4; }
+.else-guests { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text-secondary); }
+.else-count { flex: none; display: inline-flex; align-items: center; }
+.else-count button { width: 44px; height: 44px; padding: 0; border: 1px solid #857F75; background: #fff; color: var(--text-primary); font: 500 20px/1 var(--font-dm-sans); cursor: pointer; }
+.else-count button:first-child { border-radius: 12px 0 0 12px; }
+.else-count button:last-child { border-radius: 0 12px 12px 0; }
+.else-count button:disabled { color: var(--text-tertiary); border-color: var(--border-strong); cursor: default; }
+.else-count output { min-width: 48px; height: 44px; display: grid; place-items: center; border: solid #857F75; border-width: 1px 0; color: var(--text-primary); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.else-send { width: 100%; height: 50px; font-size: 16px; font-weight: 600; }
+.else-send:disabled { opacity: 0.65; cursor: progress; }
+.else-wrong { margin: 0; font-size: 14px; line-height: 1.45; color: #b00020; }
+.else-note { margin: -4px 0 0; font-size: 14px; line-height: 1.45; text-align: center; color: var(--text-secondary); }
+.else-foot { margin: 4px 20px calc(12px + env(safe-area-inset-bottom)); font-size: 14px; line-height: 1.45; text-align: center; color: var(--text-secondary); }
+.else-foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.else-answer { margin: 4px 20px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; animation: refFade 0.18s ease; }
+.else-answer p { margin: 0 0 8px; font-size: 16px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.else-again { justify-self: center; min-height: 44px; padding: 0 8px; border: 0; background: none; cursor: pointer; font: 600 15px/1.3 var(--font-dm-sans); color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .else-count button:not(:disabled):hover { background: var(--surface); } }
+@media (prefers-reduced-motion: reduce) { .else-answer { animation: none; } }
+
 /* The line under a tour's price that names the area it is for, with Change
    (lib/stay-area): on the reel's dark overlay and on light cards alike. */
 /* Google's own sign-in button (components/GoogleSignInButton), Dec 12 2026: Google draws it in a frame of its own,
@@ -6706,7 +6846,6 @@ h2.ref-progress-label:focus { outline: none; }
   content: ''; position: absolute; left: -9px; top: 50%; width: 3px; height: 3px; margin-top: -1.5px;
   border-radius: 50%; background: currentColor; opacity: 0.75; pointer-events: none;
 }
-/* inline-flex: the "Staying elsewhere?" link (one area, lib/stay-area onlyZone) is an <a>, whose min-height an inline box ignores. */
 .stay-line-btn {
   display: inline-flex; align-items: center;
   min-height: 44px; margin: -12px 0; padding: 0; border: 0; background: none; cursor: pointer;
@@ -6845,6 +6984,12 @@ html:has(.town-page) { scroll-padding-top: calc(var(--nav-h) + 16px); scroll-pad
 }
 .tm-n { transform: translate(-50%, calc(-100% - 10px)); }
 .tm-n.tm-west { transform: translate(-80%, calc(-100% - 10px)); } /* most of the name left of its dot: the road comes in from the right */
+/* A phone's map: no room for the sea's name beside the area's tag, which stood over it on four of the seven maps, and
+   the tag at the island's west end stays on the map. */
+@media (max-width: 480px) {
+  .tm-map .tm-sea { display: none; }
+  .tm-n.tm-west { transform: translate(-58%, calc(-100% - 10px)); }
+}
 .tm-s { transform: translate(-50%, 10px); }
 .tm-s.tm-start { transform: translate(-8px, 12px); }
 .tm-e { transform: translate(16px, -50%); }
@@ -7158,8 +7303,9 @@ html:has(.town-page) { scroll-padding-top: calc(var(--nav-h) + 16px); scroll-pad
 @media (prefers-reduced-motion: reduce) { .town-air-chip { transition: none; } }
 
 /* ── Guest reviews (components/ReviewCarousel), drawn once the site has reviews it may quote (lib/partner-reviews) ──
-   An aqua band in the logo's colours, its content inside the page's column: the light aqua for the accents and the
-   focus ring, white for the words, gold for the one button. The rating sits between two laurel branches; the cards
+   An aqua band in the logo's colours, its content inside the page's column: the light aqua for the big accents and the
+   focus ring, the pale mist for the small label (the light aqua is too near the band's own aqua in small letters), white
+   for the words, gold for the one button. The rating sits between two laurel branches; the cards
    show each review whole, its selling phrase heavier. Nothing moves by itself: arrows beside the cards from 1024px,
    under them below (never hidden), a swipe or the keyboard between. */
 .rv {
@@ -7176,7 +7322,7 @@ html:has(.town-page) { scroll-padding-top: calc(var(--nav-h) + 16px); scroll-pad
 .rv-in { max-width: 1304px; }
 .rv--area .rv-in { max-width: 1080px; }
 .rv-head { max-width: 760px; margin: 0 auto 40px; text-align: center; }
-.rv-eyebrow { margin: 0 0 12px; font-size: 13px; font-weight: 600; line-height: 1.4; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent-on-dark); }
+.rv-eyebrow { margin: 0 0 12px; font-size: 13px; font-weight: 600; line-height: 1.4; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-on-dark-2); }
 .rv-title { margin: 0; font-size: clamp(1.875rem, 1.25rem + 2.2vw, 3rem); font-weight: 700; line-height: 1.1; letter-spacing: -0.025em; color: #fff; text-wrap: balance; }
 .rv-accent { color: var(--accent-on-dark); }
 .rv-rating { display: flex; flex-direction: column; align-items: center; margin: 32px 0 0; }
@@ -7188,6 +7334,9 @@ html:has(.town-page) { scroll-padding-top: calc(var(--nav-h) + 16px); scroll-pad
 .rv-stars { grid-area: stars; display: inline-flex; gap: 2px; margin-top: 8px; color: var(--rv-star); }
 .rv-stars svg { width: 18px; height: 18px; }
 .rv-rating-text { margin-top: 16px; font-size: 16px; line-height: 1.5; color: rgba(255, 255, 255, 0.8); text-wrap: balance; }
+/* No score read from the listing yet (lib/partner-reviews PARTNER_RATING): the line alone, under the title. */
+.rv-rating--plain { margin-top: 16px; }
+.rv-rating--plain .rv-rating-text { margin-top: 0; }
 
 /* Under the cards on a phone or tablet: the line and count on the left, the two arrows together on the right (owner, Dec 12 2026: "On mobile I want the arrows to be together on the right"). */
 .rv-stage { display: grid; grid-template-columns: minmax(0, 1fr) 48px 48px; grid-template-areas: "rail rail rail" "ctrl prev next"; align-items: center; column-gap: 12px; row-gap: 24px; }

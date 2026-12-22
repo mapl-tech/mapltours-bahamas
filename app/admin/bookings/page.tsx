@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import BookingsDashboard from '@/components/admin/BookingsDashboard'
 import { adminEntryHref } from '@/lib/admin-entry'
+import { readTwice } from '@/lib/read-twice'
 
 /**
  * Admin bookings + abandoned-cart dashboard.
@@ -43,11 +44,16 @@ export default async function AdminBookingsPage({ searchParams }: { searchParams
   // Not an admin: the sign-in says which account this is and offers another.
   if (!adminRow) redirect(adminEntryHref('/admin/bookings'))
 
-  const { data: bookings } = await svc
+  const { data: bookings, error } = await readTwice(() => svc
     .from('bookings')
     .select('*, booking_items(*)')
     .order('created_at', { ascending: false })
-    .limit(300)
+    .limit(300))
+  // "No upcoming trips yet" is an answer, and this is not one.
+  if (error) {
+    console.error('[admin/bookings] read failed', error.message)
+    return <Shell><h1 className="adm-h1">Bookings</h1><p className="adm-lead" role="alert">The bookings could not be read just now. Reload the page in a moment.</p></Shell>
+  }
 
   return (
     <Shell>

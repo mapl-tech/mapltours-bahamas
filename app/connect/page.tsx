@@ -16,9 +16,9 @@ import { MIN_LEAD_TIME_HOURS } from '@/lib/booking-window'
 import { agentPaymentsEnabled } from '@/lib/agent/payments-flag'
 import { experiences } from '@/lib/experiences'
 import { PAYMENT_METHODS } from '@/lib/payment-methods'
-import { BRAND, CONTACT_EMAIL, COUNTRY, SITE_HOST, SITE_ORIGIN, TIME_LABEL } from '@/lib/region'
+import { BRAND, CONTACT_EMAIL, COUNTRY, SITE_HOST, TIME_LABEL } from '@/lib/region'
 import { isTourPaused } from '@/lib/tour-pause'
-import { siteCardImage } from '@/lib/og/card-data'
+import { pageMetadata } from '@/lib/page-metadata'
 
 /**
  * /connect: how a traveler adds this site's connector (the remote MCP server
@@ -38,28 +38,10 @@ import { siteCardImage } from '@/lib/og/card-data'
 const TITLE = `Book ${BRAND} from your AI assistant`
 const DESCRIPTION =
   `Add ${BRAND} to Muse, Claude, ChatGPT, Gemini or Perplexity. Your assistant prices your ride or tour and sets up the booking for you to approve.`
-const PAGE_URL = `${SITE_ORIGIN}/connect`
-
-// A page that sets its own openGraph no longer inherits the image from app/opengraph-image.tsx, so the site card is
-// named here: the home page's card at its versioned address (lib/og/card-data), as every page without its own shares.
-const SHARE_IMAGE = siteCardImage()
-
-export const metadata: Metadata = {
-  title: { absolute: TITLE },
-  description: DESCRIPTION,
-  alternates: { canonical: PAGE_URL },
-  robots: { index: true, follow: true },
-  openGraph: {
-    title: TITLE,
-    description: DESCRIPTION,
-    url: PAGE_URL,
-    type: 'website',
-    siteName: BRAND,
-    locale: 'en_US',
-    images: [SHARE_IMAGE],
-  },
-  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [SHARE_IMAGE] },
-}
+// Through pageMetadata, as every page: the canonical, og:url, the site's share card (the home page's, at its versioned
+// address) and the layout's robots, its Googlebot preview settings (max-image-preview: large, max-snippet) among them.
+// Its own robots once replaced the layout's and dropped those.
+export const metadata: Metadata = pageMetadata({ title: { absolute: TITLE }, description: DESCRIPTION, path: '/connect' })
 
 const TOOLS = [
   'find_transfer_destination',
@@ -190,7 +172,7 @@ export default function ConnectPage() {
     },
     {
       title: 'Price your airport ride',
-      text: `An all-in price for a private ride between ${AIRPORTS[HOME_AIRPORT].short} and where you are staying, one way or round trip. The fare covers ${INCLUDED_WORDS}, and each extra guest, up to ${MAX_TRANSFER_PASSENGERS} in all, adds ${extraGuestWords('one_way')} each way.`,
+      text: `An all-in price for a private ride between ${AIRPORTS[HOME_AIRPORT].short} and where you are staying, one way or round trip. The fare covers ${INCLUDED_WORDS}, and each extra guest, up to ${MAX_TRANSFER_PASSENGERS} in all, adds ${extraGuestWords('one_way')} one way or ${extraGuestWords('round_trip')} to a round trip.`,
     },
     {
       title: 'Check your pickup times',

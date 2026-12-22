@@ -120,8 +120,8 @@ describe('a language is the whole page\'s', () => {
     'Book Your Airport Transfer', 'Explore Experiences', 'Airport ride from {price}', 'Flexible cancellation', 'Clips', 'Send', 'Next: {title}',
     'Language and currency', 'guest', 'guests', 'Fewer guests', 'More guests', 'We price your trip for this many.', 'Every hotel and its fare',
     'Private rides from Nassau airport', 'No destinations found', 'Nassau tours and day trips',
-    'Every tour we sell, private for your group, with your own driver and pickup at your hotel or the cruise port included in the price.',
-    'Every tour we sell, private for your group, with pickup at your hotel or the cruise port included in the price. Filter by what you feel like doing.',
+    'Every tour we sell, private for your group, with your own driver and pickup at your hotel or villa included in the price.',
+    'Every tour we sell, private for your group, with pickup at your hotel or villa included in the price. Filter by what you feel like doing.',
     ...units,
     // The reel's facts line is the first two things a tour includes.
     ...Array.from(new Set(experiences.flatMap((e) => (e.included ?? []).slice(0, 2)))),

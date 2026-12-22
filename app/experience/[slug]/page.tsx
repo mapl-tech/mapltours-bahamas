@@ -13,75 +13,19 @@ import { pauseNotice } from '@/lib/tour-pause'
 import { pageMetadata } from '@/lib/page-metadata'
 import { shareImage, tourCard } from '@/lib/og/card-data'
 import { breadcrumbList, orgRef } from '@/lib/structured-data'
+import { tourOffer } from '@/lib/tour-offer'
 import { SITE_ORIGIN } from '@/lib/region'
 import {
   hoursWords,
-  minGuestsLine,
   tourFaqs,
   tourGuideSlug,
   tourMetaDescription,
   tourPageTitle,
   tourPath,
   tourPausedSentence,
-  tourPriceFacts,
 } from '@/lib/tour-facts'
 
 const SITE_URL = SITE_ORIGIN
-
-/**
- * The tour's offer as structured data, from the price rule (lib/tour-facts tourPriceFacts, zonePrices underneath):
- * what the figure buys (per person, or one price for the group) and how many it is for, from the smallest party the
- * tour takes. Published as a bare number, a group price reads as a price per person to a shopping surface or an
- * answer engine, which then quotes a family four times it. A tour sold from more than one pickup area is an
- * AggregateOffer over its areas' prices. A paused tour (lib/tour-pause) has none: nothing is on sale.
- */
-function tourOffer(exp: Experience, url: string) {
-  const p = exp.pricing
-  const price = tourPriceFacts(exp)
-  const flatGroup = p.mode === 'group' && !p.perPersonAddon
-  const min = exp.minGuests && exp.minGuests > 1 ? exp.minGuests : 1
-  const minLine = minGuestsLine(exp)
-  const unit = flatGroup
-    ? {
-        referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'C62', unitText: 'group' },
-        description: `One price for the group, up to ${p.tierMax} people, with hotel or cruise port pickup.`,
-      }
-    : {
-        referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'IE', unitText: 'person' },
-        description: `Price per person, with hotel or cruise port pickup.${minLine ? ` ${minLine}` : ''}`,
-      }
-  const eligibleQuantity = {
-    '@type': 'QuantitativeValue',
-    minValue: min,
-    ...(flatGroup ? { maxValue: p.tierMax } : {}),
-    unitCode: 'IE',
-    unitText: 'person',
-  }
-  const offerAt = (amount: number, areaName?: string) => ({
-    '@type': 'Offer',
-    url,
-    price: amount,
-    priceCurrency: 'USD',
-    availability: 'https://schema.org/InStock',
-    ...(areaName ? { areaServed: areaName } : {}),
-    priceSpecification: { '@type': 'UnitPriceSpecification', price: amount, priceCurrency: 'USD', ...unit },
-    eligibleQuantity,
-  })
-  if (price.areas.length > 1) {
-    const prices = price.areas.map((a) => a.price)
-    return {
-      '@type': 'AggregateOffer',
-      url,
-      priceCurrency: 'USD',
-      availability: 'https://schema.org/InStock',
-      lowPrice: Math.min(...prices),
-      highPrice: Math.max(...prices),
-      offerCount: price.areas.length,
-      offers: price.areas.map((a) => offerAt(a.price, a.label)),
-    }
-  }
-  return offerAt(price.amount, price.areas[0]?.label)
-}
 
 /** A paused tour's way on, for its card and the desktop panel (components/ExperienceDetail); null for a tour on sale. */
 function pausedInfoFor(exp: Experience): ReelPausedInfo | null {
@@ -200,9 +144,8 @@ export default function ExperienceRoute({ params }: { params: { slug: string } }
     ].filter(Boolean).join(' '),
     // Absolute: Google discards relative image URLs in structured data.
     image: exp.image.startsWith('http') ? exp.image : `${SITE_URL}${exp.image}`,
-    touristType: exp.tags,
+    // The business that runs it. Not `brand`, which schema.org gives a Product or a Service, never a TouristTrip.
     provider: orgRef,
-    brand: orgRef,
     ...(pausedSentence ? {} : { offers: tourOffer(exp, url) }),
   }
   const jsonLd = {

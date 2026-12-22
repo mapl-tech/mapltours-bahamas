@@ -34,11 +34,17 @@ export const HERO_POSTER = '/media/partners/hero/nassau.webp'
 /** The point the hero keeps when its box crops it, the still and the film alike, so they line up as one fades into the other. */
 export const HERO_POSITION = '50% 45%'
 
-/** The culture section ("The authenticity of local culture."): A yellow door under a little shingled roof on a red house in Nassau. No one's face in it. */
-export const CULTURE_IMAGE = '/media/partners/commons/yellow-door-red-house-nassau.webp'
-export const CULTURE_IMAGE_ALT = 'A yellow door under a little shingled roof on a red house in Nassau'
-/** The point the section's crop keeps: tall and narrow on a desktop, 4:3 on a phone. */
-export const CULTURE_IMAGE_POSITION = '50% 34%'
+/**
+ * The culture section ("The authenticity of local culture."): Junkanoo Beach and downtown Nassau from the air, the
+ * beach and its umbrellas, the hotels along the shore, the cruise port and Paradise Island's resorts across the harbour
+ * (owner, Dec 20 2026, after a yellow door, the Straw Market, a Junkanoo costume, a wave from straight above and a
+ * Paradise Island resort: "It needs to be a picture of shoreline with resorts", then "Use a more local image"). The
+ * people on the beach are too small to know; no face in it.
+ */
+export const CULTURE_IMAGE = '/media/partners/pixabay/junkanoo-beach-downtown-nassau-from-the-air.webp'
+export const CULTURE_IMAGE_ALT = "Junkanoo Beach and downtown Nassau from the air, the hotels along the shore and Paradise Island's resorts across the harbor"
+/** The point the section's crop keeps: tall and narrow on a desktop, 4:3 on a phone (the beach, the hotels behind it). */
+export const CULTURE_IMAGE_POSITION = '58% 50%'
 
 /** The rides page's tall picture, from 901px. */
 export const RIDES_HERO_IMAGE = {
@@ -134,3 +140,16 @@ export const GUIDE_PHOTOS = {
   fishFry: { src: '/media/partners/tampa-aerial-media/fish-fry-stalls-arawak-cay.webp', position: '100% 100%', alt: 'Stalls and a beach hut by the water at the Fish Fry, Arawak Cay, Nassau' },
   whenToGo: { src: '/media/partners/commons/bahamas-flag-over-nassau.webp', position: '50% 40%', alt: 'The flag of The Bahamas flying over Nassau Harbour' },
 } as const
+
+/**
+ * The places our tours go, on the home page's Popular destinations (lib/popular-places), each a photo taken there that
+ * the home page shows nowhere else, by the place's name as the tile says it (and /explore searches it). Nassau, Paradise
+ * Island and Cable Beach use their ride areas' photos (AREA_PHOTOS).
+ */
+export const PLACE_PHOTOS: Record<string, { src: string; position: string }> = {
+  // The red lories visitors feed by hand there (no flamingo photo of Ardastra may be used: every one is share-alike).
+  'Ardastra Gardens': { src: '/media/partners/commons/ardastra-gardens-red-lory.webp', position: '36% 50%' },
+  'Arawak Cay Fish Fry': { src: GUIDE_PHOTOS.fishFry.src, position: '62% 60%' },
+  // Its sea lions: no dolphin photo taken on the island may be used (every one is share-alike).
+  'Blue Lagoon Island': { src: '/media/partners/commons/blue-lagoon-island-sea-lions.webp', position: '40% 50%' },
+}

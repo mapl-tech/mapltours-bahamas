@@ -4,8 +4,7 @@ import { TIME_ZONE } from './region'
  * Nassau's clock, which moves: Eastern Standard Time in winter (UTC-5) and Eastern Daylight Time in summer
  * (UTC-4), changing on the same two Sundays as the eastern United States.
  *
- * The two MAPL Tours sites this code comes from, Jamaica's and the Dominican Republic's, stand in countries that
- * never change their clocks, so they add and take away one fixed number of hours. Here that number is different in
+ * The sister sites this code comes from stand in countries that never change their clocks, so they add and take away one fixed number of hours. Here that number is different in
  * March than in February, and a typed one would put every summer pickup, day-of email and refund boundary an hour
  * out. So nothing on this site knows an offset: everything that turns a local time into an instant, or back, asks
  * this file, and this file asks the time-zone database (Intl) what the offset is at that very moment.

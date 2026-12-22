@@ -4,6 +4,7 @@ import { singleExperiences, packageExperiences } from '@/lib/experiences'
 import { DESTINATIONS as TRANSFER_DESTINATIONS, ZONES, isHotelRow } from '@/lib/airport-transfers'
 import { HOME_AIRPORT, airportLabel } from '@/lib/airports'
 import { BRAND, CONTACT_EMAIL, COUNTRY, HOME_CITY } from '@/lib/region'
+import { toursPickupPhrase } from '@/lib/tour-facts'
 
 export const metadata = pageMetadata({
   title: 'Press and Media Kit',
@@ -22,8 +23,9 @@ export default function PressPage() {
   return (
     <EditorialPage slug="press" label="Media" title="Press & Media">
       <Section title={`About ${BRAND}`}>
-        {/* The examples name what is in the catalogue today. */}
-        <p>{BRAND} sells private rides from {airportLabel(HOME_AIRPORT)} to hotels, villas and the cruise port in Nassau and on Paradise Island, {COUNTRY}, and private tours with pickup at the hotel or the ship: the Queen&rsquo;s Staircase and Fort Charlotte, the marching flamingos at Ardastra Gardens, lunch at the Fish Fry, or a driver for half a day. It is the sister of MAPL Tours Jamaica and MAPL Tours Dominican Republic.</p>
+        {/* The examples name what is in the catalogue today. Where the tours pick up is worked out from their own pickup
+            lines (lib/tour-facts toursPickupPhrase): the ride to the dolphins never starts at the ship. */}
+        <p>{BRAND} sells private rides from {airportLabel(HOME_AIRPORT)} to hotels, villas and the cruise port in Nassau and on Paradise Island, {COUNTRY}, and private tours: the Queen&rsquo;s Staircase and Fort Charlotte, the marching flamingos at Ardastra Gardens, lunch at the Fish Fry, or a driver for half a day. The tours come with {toursPickupPhrase()}. It is the sister of MAPL Tours Jamaica.</p>
         <p style={{ marginTop: 16 }}>The site sells {TOURS_ON_SALE} tours alongside fixed-fare airport rides to {HOTELS} hotels, all run by one licensed local operator in Nassau.</p>
       </Section>
 
@@ -42,7 +44,7 @@ export default function PressPage() {
             { label: 'Serves', value: `${AREAS_SERVED} parts of New Providence and Paradise Island` },
             { label: 'Airport rides', value: `From ${airportLabel(HOME_AIRPORT)} to ${HOTELS} hotels, villas and the cruise port` },
             { label: 'Tours', value: `${TOURS_ON_SALE} private tours of Nassau` },
-            { label: 'Sister brands', value: 'MAPL Tours Jamaica, MAPL Tours Dominican Republic' },
+            { label: 'Sister brand', value: 'MAPL Tours Jamaica' },
             { label: 'Media contact', value: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
           ].map((item) => (
             <div key={item.label} className="press-fact">

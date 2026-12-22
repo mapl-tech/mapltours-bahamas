@@ -31,10 +31,15 @@ type Trip = 'one_way' | 'round_trip'
 const fares = (area: string, trip: Trip, party: number) => Array.from(new Set(inZone(area).map((d) => getTransferPrice(d.id, trip, party)!))).sort((a, b) => a - b)
 const printed = (xs: number[]) => (xs.length === 1 ? `$${xs[0]}` : `$${xs[0]} to $${xs[xs.length - 1]}`)
 const everyFare = (area: string) => new Set((['one_way', 'round_trip'] as const).flatMap((t) => Array.from({ length: MAX_TRANSFER_PASSENGERS }, (_, i) => fares(area, t, i + 1)).flat()))
-const extraGuest = (() => {
-  const steps = AREAS.flatMap((a) => inZone(a).flatMap((d) => Array.from({ length: MAX_TRANSFER_PASSENGERS - INCLUDED_PASSENGERS }, (_, i) => getTransferPrice(d.id, 'one_way', INCLUDED_PASSENGERS + i + 1)! - getTransferPrice(d.id, 'one_way', INCLUDED_PASSENGERS + i)!)))
+const extraStep = (trip: Trip) => {
+  const steps = AREAS.flatMap((a) => inZone(a).flatMap((d) => Array.from({ length: MAX_TRANSFER_PASSENGERS - INCLUDED_PASSENGERS }, (_, i) => getTransferPrice(d.id, trip, INCLUDED_PASSENGERS + i + 1)! - getTransferPrice(d.id, trip, INCLUDED_PASSENGERS + i)!)))
   return { min: Math.min(...steps), max: Math.max(...steps) }
-})()
+}
+const extraGuest = extraStep('one_way')
+/** What an extra guest adds to a round trip: two rides' worth, the extra-guest sentence's second range. */
+const extraGuestRound = extraStep('round_trip')
+/** The extra-guest sentence, its figures each trip's own: "Each extra guest adds $4 to $6 one way or $9 to $11 to a round trip, up to 7 in all." */
+const EXTRA_SENTENCE = /^Each extra guest adds \$(\d+) to \$(\d+) one way or \$(\d+) to \$(\d+) to a round trip, up to (\d+) in all\.$/
 
 /** The law's fare for a party, from the record, the bridge toll added where there is a bridge. */
 interface AreaRecord { key: string; lawFirstTwo: number; bridgeToll: number }
@@ -111,6 +116,7 @@ describe('our fares', () => {
             checked++
             const ok = areas.some((a) => everyFare(a).has(n) || Math.abs(Math.round(overTaxi(a))) === n)
               || n === extraGuest.min || n === extraGuest.max || [BAGS.extra, BAGS.golf].includes(`$${n}`)
+              || (EXTRA_SENTENCE.test(sentence) && (n === extraGuestRound.min || n === extraGuestRound.max))
               || (/starts at/.test(sentence) && n === Math.min(...DESTINATIONS.map((d) => getTransferPrice(d.id, 'one_way')!)))
             if (!ok) wrong.push(`${slug}: $${n} in "${sentence.slice(0, 150)}"`)
           }
@@ -129,6 +135,13 @@ describe('our fares', () => {
       for (const s of post(slug).body.filter((b) => b.type !== 'table').flatMap(blockStrings)) {
         for (const sentence of sentences(plain(s))) {
           const areas = named(sentence).length ? named(sentence) : RIDE_GUIDES[slug]
+          // The extra-guest sentence's "$6 one way" is what a guest adds, not a fare: held whole, each range the trip's own.
+          const extra = EXTRA_SENTENCE.exec(sentence)
+          if (extra) {
+            expect(extra.slice(1, 6).map(Number), `${slug}: ${sentence}`).toEqual([extraGuest.min, extraGuest.max, extraGuestRound.min, extraGuestRound.max, MAX_TRANSFER_PASSENGERS])
+            checked++
+            continue
+          }
           for (const { n, after } of amounts(sentence)) {
             const said = (party: number, trip: Trip) => { checked++; expect(areas.some((a) => fares(a, trip, party).includes(n)), `${slug}: $${n}${after.slice(0, 30)}`).toBe(true) }
             if (/^ one way/.test(after)) said(1, 'one_way')
@@ -188,8 +201,8 @@ describe('our fares', () => {
     const row = (first: RegExp) => t.rows.find((r) => first.test(r[0]))!
     const bags = TRANSFER_FAQS.find((f) => /luggage/i.test(f.q))!.a
     expect(row(/^Each person after two/)).toEqual(['Each person after two', asUsd(record.law.eachExtra), `$${extraGuest.min} to $${extraGuest.max}`])
-    expect(row(/^A bag/)).toEqual(['A bag past two each', asUsd(record.law.luggage.eachExtraPiece), /charges (\$[\d.]+) for each extra piece/.exec(bags)![1]])
-    expect(row(/^A golf bag/)).toEqual(['A golf bag', asUsd(record.law.luggage.largeDuffelOrBox), /and (\$[\d.]+) for a golf bag/.exec(bags)![1]])
+    expect(row(/^A bag/)).toEqual(['A bag past two each', asUsd(record.law.luggage.eachExtraPiece), /Each piece beyond that is (\$[\d.]+)/.exec(bags)![1]])
+    expect(row(/^A golf bag/)).toEqual(['A golf bag', asUsd(record.law.luggage.largeDuffelOrBox), /and a golf bag (\$[\d.]+)/.exec(bags)![1]])
     expect(row(/^A child/).slice(1)).toEqual(['Free', 'Free'])
     expect(TRANSFER_FAQS.some((f) => /Children under three travel free/.test(f.a))).toBe(true)
     expect(row(/toll/).slice(1)).toEqual(['US$2, added', 'Included'])

@@ -17,12 +17,14 @@ const db = vi.hoisted(() => ({
   afterSweep: null as null | Record<string, unknown>,
   swept: [] as string[],
   lookupError: null as null | { message: string; code?: string },
+  /** What the sweep could not get an answer about: some of the card's value may still be held. */
+  sweepUndone: false,
 }))
 
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => false, getIp: () => '203.0.113.9' }))
 vi.mock('@/lib/gift-redemption', () => ({
   STALE_RESERVATION_MINUTES: 30,
-  releaseStaleGiftClaims: async (_db: unknown, id: string) => { db.swept.push(id); if (db.afterSweep) db.card = db.afterSweep },
+  releaseStaleGiftClaims: async (_db: unknown, id: string) => { db.swept.push(id); if (db.afterSweep) db.card = db.afterSweep; return !db.sweepUndone },
 }))
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
@@ -44,7 +46,7 @@ const ask = async (code: unknown) => {
 }
 const card = (over: Record<string, unknown> = {}) => ({ id: 'g1', code: 'MAPL-ACDE-FHJK', status: 'active', balance: 100, currency: 'usd', expires_at: null, ...over })
 
-beforeEach(() => { db.card = null; db.afterSweep = null; db.swept = []; db.lookupError = null })
+beforeEach(() => { db.card = null; db.afterSweep = null; db.swept = []; db.lookupError = null; db.sweepUndone = false })
 
 describe('the gift code check', () => {
   test('a spendable card: its code and balance in cents', async () => {
@@ -60,6 +62,17 @@ describe('the gift code check', () => {
     const r = await ask('MAPL-ACDE-FHJK')
     expect(db.swept).toEqual(['g1'])
     expect(r.body).toMatchObject({ valid: true, balanceCents: 10000 })
+  })
+
+  test('a card that reads as empty while something held on it could not be asked about is not called unusable', async () => {
+    db.sweepUndone = true
+    db.card = card({ status: 'depleted', balance: 0 })
+    const r = await ask('MAPL-ACDE-FHJK')
+    expect([r.status, r.body.valid]).toEqual([503, false])
+    expect(r.body.message).toMatch(/could not check that code just now/)
+    // What is on it is enough to say it can be used.
+    db.card = card({ balance: 40 })
+    expect((await ask('MAPL-ACDE-FHJK')).body).toMatchObject({ valid: true, balanceCents: 4000 })
   })
 
   test('a card that is genuinely used up stays refused, with one message that confirms nothing about the code', async () => {

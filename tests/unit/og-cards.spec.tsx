@@ -120,31 +120,37 @@ describe('a card for every page type', () => {
     }
   })
 
-  test('each card kind resolves through the route as a 1200x630 PNG under 300 KB', async () => {
+  test('each card kind resolves through the route at 1200x630 under 300 KB: a full-colour JPEG with a photo, a PNG for a map', async () => {
     const one = (kind: string) => cards.find((c) => c.kind === kind)!
     for (const card of ['home', 'explore', 'gifts', 'transfers', 'tour', 'area', 'hotel', 'blog'].map(one)) {
       const res = await route.GET(new Request(`${SITE_ORIGIN}${cardPath(card)}`), { params: { card: card.segments } })
       const id = card.segments.join('/')
       expect(res.status, id).toBe(200)
-      expect(res.headers.get('content-type'), id).toBe('image/png')
+      // The owner, Dec 20 2026: share images "optimized like the other images". A photo keeps every colour as a
+      // JPEG; a map's flat colours and lines stay an indexed PNG, crisp at a third of the size.
+      const photo = 'photo' in card
+      expect(res.headers.get('content-type'), id).toBe(photo ? 'image/jpeg' : 'image/png')
       expect(res.headers.get('cache-control'), id).toContain('immutable')
       const body = Buffer.from(await res.arrayBuffer())
       expect(body.length, id).toBeLessThanOrEqual(MAX_CARD_BYTES)
       expect(MAX_CARD_BYTES).toBeLessThan(300 * 1024)
       const meta = await sharp(body).metadata()
-      expect([meta.format, meta.width, meta.height], id).toEqual(['png', OG_WIDTH, OG_HEIGHT])
+      expect([meta.format, meta.width, meta.height], id).toEqual([photo ? 'jpeg' : 'png', OG_WIDTH, OG_HEIGHT])
+      // Full colour, every chroma sample kept (4:4:4), so the words on the panel keep their colour edges.
+      if (photo) expect([meta.space, meta.chromaSubsampling], id).toEqual(['srgb', '4:4:4'])
+      else expect(meta.isPalette, id).toBe(true)
     }
   }, 120_000)
 
   test('cards drawn at the same time do not leak settings into each other (the build draws many at once)', async () => {
     const card = cards.find((c) => c.kind === 'tour')!
-    const alone = (await renderCardDetailed(card, { raw: true, soften: 0 })).png
+    const alone = (await renderCardDetailed(card, { raw: true, soften: 0 })).image
     const [shown, hidden] = await Promise.all([
       renderCardDetailed(card, { raw: true, soften: 0 }),
       renderCardDetailed(card, { raw: true, soften: 0, hideText: true }),
     ])
-    expect(shown.png.equals(alone)).toBe(true)
-    expect(hidden.png.equals(alone)).toBe(false)
+    expect(shown.image.equals(alone)).toBe(true)
+    expect(hidden.image.equals(alone)).toBe(false)
   }, 60_000)
 
   test('every card lays out: its words fit their measured lines and their room (a card that cannot throws)', async () => {
@@ -220,7 +226,9 @@ describe('what the cards say', () => {
     for (const e of onSale) {
       const c = tourCard(e)!
       expect(c.title).toBe(e.title)
-      expect(c.facts).toBe(`Private tour · about ${e.duration} · hotel or cruise port pickup`)
+      // The pickup the tour really has: the ride to the dolphins starts at a hotel or villa, never the cruise port.
+      expect(c.facts).toBe(`Private tour · about ${e.duration} · ${e.id === 204 ? 'hotel or villa pickup' : 'hotel or cruise port pickup'}`)
+      if (e.id === 204) expect(`${c.facts} ${c.alt}`).not.toMatch(/cruise|port pickup/i)
       expect(c.note).toBe(e.minGuests && e.minGuests > 1 ? 'For two or more guests' : null)
       expect(c.alt).toContain(e.title)
     }

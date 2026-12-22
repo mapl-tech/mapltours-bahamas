@@ -73,7 +73,7 @@ export const CATALOG: CatalogEntry[] = [
     ],
     "additionalInfo": [
       "Coming in on a cruise ship? Put your ship and its all-aboard time in the note when you book, and your driver plans the time around it.",
-      "One price covers your group of up to five. Each guest after that adds a little.",
+      "One price covers your group of up to five.",
       "Fort Fincastle and the water tower above the staircase are closed for rebuilding, so the tour sees them from outside."
     ],
     "comments": []
@@ -85,7 +85,7 @@ export const CATALOG: CatalogEntry[] = [
     "destination": "Nassau",
     "parish": "New Providence",
     "title": "Nassau Tour with Flamingos & Fish Fry",
-    "seoTitle": "Nassau Tour with Marching Flamingos and Fish Fry Lunch",
+    "seoTitle": "Private Nassau Tour: Marching Flamingos and the Fish Fry",
     "seoLead": "The marching flamingos, lunch at the Fish Fry and old Nassau in one easy day.",
     "pricing": {
       "mode": "group",
@@ -144,7 +144,7 @@ export const CATALOG: CatalogEntry[] = [
     ],
     "additionalInfo": [
       "Coming in on a cruise ship? Put your ship and its all-aboard time in the note when you book, and your driver plans the time around it.",
-      "One price covers your group of up to seven. Each guest after that adds a little.",
+      "One price covers your group of up to seven.",
       "Ardastra Gardens sets its own show times and closing days, and they change. If a show is off, your driver offers another stop."
     ],
     "comments": []
@@ -216,6 +216,79 @@ export const CATALOG: CatalogEntry[] = [
     "additionalInfo": [
       "Coming in on a cruise ship? Put your ship and its all-aboard time in the note when you book, and your driver plans the time around it.",
       "The four hours start at your pickup and end at your drop-off."
+    ],
+    "comments": []
+  },
+  // https://www.jermainestaxiandtours.com/home (A journey to the dolphin sanctuary: no tour or price of its own on his page, which suggests a "journey to the dolphin sanctuary"; "about $50 per hour" for a car or small van)
+  // The most of Blue Lagoon Island's 4 to 6 hours with the boat both ways (Dolphin Encounters' FAQ), as the flamingo tour's 4 to 5 is 5; Dolphin Cay's programs run 30 to 60 minutes (its own pages). The driver's part is the ride there and the ride back, two of the partner's hours
+  {
+    "id": 204,
+    "destination": "Nassau",
+    "parish": "New Providence",
+    "title": "Ride to the Dolphins and Back",
+    "seoTitle": "Ride to the Dolphins in Nassau, from Your Hotel and Back",
+    "seoLead": "Your ride to a Paradise Island dolphin program and back; the program is extra.",
+    "pricing": {
+      "mode": "group",
+      "baseRate": 100,
+      "tierMax": 7,
+      "extraPerPerson": 30,
+      "zoneRates": {
+        "nassau": 100
+      }
+    },
+    "duration": "6 hrs",
+    "rating": 0,
+    "reviews": 0,
+    "category": "Water",
+    "creator": "mapltours",
+    "followers": "",
+    "gradient": "linear-gradient(170deg, #03272F 0%, #00778B 52%, #3CC4D6 100%)",
+    "emoji": "🐬",
+    "image": "/media/partners/commons/dolphin-cay-leaping-dolphin.webp",
+    "imagePosition": "62% 45%",
+    "storyImage": "/media/partners/commons/dolphin-cay-lagoon.webp",
+    "storyImagePosition": "40% 50%",
+    "video": "/media/partners/jenni-ramsey/shorts/dolphin-leaps-blue-lagoon-island.mp4",
+    "description": "Your driver takes you from your hotel to your dolphin program on Paradise Island, Dolphin Encounters' boat to Blue Lagoon Island or Dolphin Cay, and brings you back when it ends.",
+    "tags": [
+      "Dolphins",
+      "Blue Lagoon Island",
+      "Dolphin Cay"
+    ],
+    "highlights": [
+      "To Dolphin Encounters' boat for Blue Lagoon Island, or to Dolphin Cay at Atlantis",
+      "In time to check in, and back for you when you are done",
+      "The boat to Blue Lagoon Island is about 25 minutes across the harbor",
+      "One price for up to seven of you"
+    ],
+    "kind": "single",
+    "about": "Nassau has two places to meet dolphins, and both start on Paradise Island. Dolphin Encounters' boat for Blue Lagoon Island leaves from the Paradise Island Ferry Terminal, the one building between the two bridges, and crosses the harbor in about 25 minutes. It asks you to check in 30 minutes before your boat, its tickets leave out getting there from your hotel, and with the boat both ways a visit lasts four to six hours. Dolphin Cay is at Atlantis, where guests who are not staying there need a day pass. This ride is the part between your hotel and the dolphins: your driver picks you up in good time, drops you off, and is there when you are done. Book your dolphin program first, and put its name and time in the note when you book. The program, and anything you buy there, is paid to them.",
+    "fitness": "Easy. Each dolphin program sets its own ages and rules.",
+    "meetingPoint": "Hotel or villa pickup",
+    "fromHotel": "Pickup at hotels and villas in Nassau, on Cable Beach and on Paradise Island.",
+    "included": [
+      "Pickup at your hotel or villa",
+      "Private car or van",
+      "The ride to your dolphin program",
+      "The ride back when it ends",
+      "The Paradise Island bridge toll"
+    ],
+    "notIncluded": [
+      "Your dolphin program, booked and paid with Dolphin Encounters or Atlantis",
+      "An Atlantis day pass, where Dolphin Cay asks for one",
+      "Food and drinks",
+      "A tip for your driver"
+    ],
+    "bring": [
+      "Your dolphin program booking and its time",
+      "Swimwear and a towel",
+      "Sunscreen and a hat"
+    ],
+    "additionalInfo": [
+      "Put your dolphin program and its time in the note when you book, and your driver picks you up in time to check in.",
+      "Coming in on a cruise ship? Dolphin Encounters asks cruise guests to book through their ship, so this ride starts at a hotel or villa.",
+      "One price covers your group of up to seven."
     ],
     "comments": []
   },

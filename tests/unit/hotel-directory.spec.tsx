@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { DESTINATIONS, groupDestinationsByZone, isHotelRow } from '../../lib/airport-transfers'
 import { AIRPORT_CODES, airportLabel } from '../../lib/airports'
 import { SITE_ORIGIN } from '../../lib/region'
-import { BLOG_POSTS } from '../../lib/blog'
+import { BLOG_POSTS, postInstantIso } from '../../lib/blog'
 import { experiences, slugify } from '../../lib/experiences'
 import { isTourPaused } from '../../lib/tour-pause'
 import { isIndexedRidePage } from '../../lib/ride-pages'
@@ -114,7 +114,8 @@ describe('the sitemap dates only what has a date of its own', () => {
   test('lastmod on the blog only (each post its own date, the index its newest post\'s), and never the build time', () => {
     const before = Date.now()
     const entries = sitemap()
-    const newest = Math.max(...BLOG_POSTS.map((p) => new Date(p.updatedAt ?? p.publishedAt).getTime()))
+    // The start of the newest post's day in Nassau, not UTC midnight (lib/blog postInstantIso).
+    const newest = Math.max(...BLOG_POSTS.map((p) => new Date(postInstantIso(p.updatedAt ?? p.publishedAt)).getTime()))
     for (const e of entries) {
       if (/\/blog(\/[^/]+)?$/.test(e.url)) {
         expect(e.lastModified, e.url).toBeInstanceOf(Date)

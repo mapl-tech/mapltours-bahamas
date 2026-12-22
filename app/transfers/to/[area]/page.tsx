@@ -7,7 +7,7 @@ import AreaHotelList from '@/components/transfers/AreaHotelList'
 import AreaMap from '@/components/transfers/AreaMap'
 import AreaStickyBar from '@/components/transfers/AreaStickyBar'
 import Arrow from '@/components/ui/Arrow'
-import { PARTNER_RATING, PICKUP_QUOTE } from '@/lib/partner-reviews'
+import { PARTNER_LISTING, PARTNER_RATING, PARTNER_REVIEWS, PICKUP_QUOTE } from '@/lib/partner-reviews'
 import { ADMIN_CHARGE_RATE, CANCELLATION_WINDOW_HOURS } from '@/lib/refund-pricing'
 import { BRAND, SITE_ORIGIN } from '@/lib/region'
 import { pageMetadata } from '@/lib/page-metadata'
@@ -136,16 +136,21 @@ export default function AreaTransferPage({ params }: { params: { area: string } 
         },
         hasOfferCatalog: {
           '@type': 'OfferCatalog',
-          name: `Airport transfers to ${place} hotels`,
-          itemListElement: hotels.map((h) => ({
-            '@type': 'Offer',
-            name: h.name,
-            url: `${SITE_URL}/transfers/${h.id}`,
-            price: String(h.oneWayUsd),
-            priceCurrency: 'USD',
-            priceSpecification: { '@type': 'UnitPriceSpecification', name: 'Round trip', price: String(h.roundTripUsd), priceCurrency: 'USD' },
-            availability: h.reopens ? 'https://schema.org/PreOrder' : 'https://schema.org/InStock',
-          })),
+          // "the Nassau Cruise Port" is one place, not a set of hotels.
+          name: isOnePlace(area) ? `Airport transfers to ${place}` : `Airport transfers to ${place} hotels`,
+          // Each hotel's one-way and round-trip fares as offers of their own: one offer carrying both prices was read
+          // as one price with a contradiction in it.
+          itemListElement: hotels.flatMap((h) => {
+            const at = (trip: string, price: number) => ({
+              '@type': 'Offer',
+              name: `${h.name}, ${trip}`,
+              url: `${SITE_URL}/transfers/${h.id}`,
+              price: String(price),
+              priceCurrency: 'USD',
+              availability: h.reopens ? 'https://schema.org/PreOrder' : 'https://schema.org/InStock',
+            })
+            return [at('one way', h.oneWayUsd), at('round trip', h.roundTripUsd)]
+          }),
         },
       },
       {
@@ -338,9 +343,10 @@ export default function AreaTransferPage({ params }: { params: { area: string } 
           <p className="town-all">
             <Link href="/transfers">All airport transfers, and the fare for any hotel</Link>
           </p>
-          {PARTNER_RATING ? (
+          {PARTNER_LISTING && PARTNER_REVIEWS.length ? (
             <p className="town-rating-note">
-              The reviews on this page are of our local team in Nassau on {PARTNER_RATING.site} ({PARTNER_RATING.score} from {PARTNER_RATING.count} reviews), quoted word for word.
+              The reviews on this page are of our local team in Nassau on {PARTNER_LISTING.site}
+              {PARTNER_RATING ? (PARTNER_RATING.count ? ` (${PARTNER_RATING.score} from ${PARTNER_RATING.count} reviews)` : ` (rated ${PARTNER_RATING.score} there)`) : ''}, quoted word for word.
             </p>
           ) : null}
         </div>

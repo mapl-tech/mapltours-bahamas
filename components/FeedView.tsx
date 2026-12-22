@@ -20,6 +20,7 @@ import MobileShort from './MobileShort'
 import ReelStories from './ReelStories'
 import InView from './InView'
 import DestinationRail, { type RailPlace } from './DestinationRail'
+import TasteOfNassau from './TasteOfNassau'
 import Footer from './Footer'
 import { useI18n } from '@/lib/i18n'
 import { useRef, useState, useEffect, type MouseEvent } from 'react'
@@ -181,12 +182,14 @@ function HeroVideo({ poster }: { poster: string }) {
 }
 
 /**
- * The home page's lead tours (the story row's first circles, the featured card and the rail on a phone), by id, in this
- * order: the flamingos and the Fish Fry first, the day nobody else's island has, then the sights, then a driver for
- * half a day. An id that leaves the catalogue (or is paused) simply drops out, and a tour not named here is listed
- * under "More experiences".
+ * The home page's tours (the story row's circles, Private tours' grid and its rail on a phone), by id, in this order:
+ * the flamingos and the Fish Fry first, the day nobody else's island has, then the sights, then a driver for half a
+ * day, then the ride to the dolphins. Every tour on sale, and once (owner, Dec 20 2026: "in the Plan your trip put all
+ * tours", then "What is the difference between Private tours and Plan your trip on the home page?"): Plan your trip
+ * listed the same four again below, and left the page that day (home-photos-once.spec). An id that leaves the catalogue
+ * (or is paused) simply drops out, and a tour not named here is listed under "More experiences".
  */
-const LEAD_TOUR_IDS = [202, 201, 203]
+const LEAD_TOUR_IDS = [202, 201, 203, 204]
 const leadTours = LEAD_TOUR_IDS
   .map((id) => singleExperiences.find((e) => e.id === id))
   .filter((e): e is Experience => !!e)
@@ -928,8 +931,8 @@ function PackagesRail() {
 const TRENDING_GAP = 12
 
 /**
- * The tours on a phone: a rail, which says in one screen what a stack of tall cards took several for, and matches how
- * Popular destinations directly above already behaves.
+ * The tours on a phone: a rail, which says in one screen what a stack of tall cards took several for, as Popular
+ * destinations directly above is one (that one never ends; this one has three tours and stops at each end).
  *
  * Only the snapped card is handed `active`, so only one video element exists at a time: that is the entire reason this
  * tracks scroll position. See the note on MobileShort's `active` prop.
@@ -1010,7 +1013,7 @@ function TourRail({ items }: { items: Experience[] }) {
             aria-atomic="true"
             style={{
               fontFamily: 'var(--font-dm-sans)', fontWeight: 500, fontSize: 14,
-              color: 'rgba(255,255,255,0.6)',
+              color: 'var(--text-secondary)',
             }}
           >
             <span aria-hidden>{activeIndex + 1} / {items.length}</span>
@@ -1021,7 +1024,9 @@ function TourRail({ items }: { items: Experience[] }) {
           {/* Disabled at the ends rather than silently doing nothing. A tap
               that produces no movement and no explanation reads as a broken
               control, and a screen reader otherwise gets no signal that the
-              rail has run out. */}
+              rail has run out. On the light ground (Dec 21 2026), the colours
+              of Popular destinations' buttons (.dest-rail__btn): the deep aqua
+              for Next, as navigation is never the booking gold. */}
           <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
             <button
               onClick={() => scroll('left')}
@@ -1029,10 +1034,10 @@ function TourRail({ items }: { items: Experience[] }) {
               aria-label="Previous"
               style={{
                 width: 44, height: 44, borderRadius: '50%',
-                background: 'transparent', border: '1px solid rgba(255,255,255,0.15)',
+                background: 'transparent', border: '1px solid var(--border-strong)',
                 cursor: atStart ? 'default' : 'pointer', opacity: atStart ? 0.4 : 1,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: 'var(--text-on-dark-2)', transition: 'all 0.2s ease',
+                color: 'var(--text-secondary)', transition: 'all 0.2s ease',
               }}
             >
               <ChevronLeft size={18} />
@@ -1043,10 +1048,10 @@ function TourRail({ items }: { items: Experience[] }) {
               aria-label="Next"
               style={{
                 width: 44, height: 44, borderRadius: '50%',
-                background: 'var(--gold-warm)', border: 'none',
+                background: 'var(--accent)', border: 'none',
                 cursor: atEnd ? 'default' : 'pointer', opacity: atEnd ? 0.4 : 1,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: 'var(--bg-dark)', transition: 'all 0.2s ease',
+                color: '#fff', transition: 'all 0.2s ease',
               }}
             >
               <ChevronRight size={18} />
@@ -1194,46 +1199,12 @@ function AllExperiencesSection() {
   )
 }
 
-/** A guide from the journal, as the home page lists it (app/page.tsx picks them). */
-export interface HomeGuide {
-  href: string
-  title: string
-  image: string
-  imagePosition: string
-  readTime: number
-}
-
-/** Three guides for planning the trip, on a light band between the tours and the closing section. */
-function GuidesSection({ guides }: { guides: HomeGuide[] }) {
-  const { t } = useI18n()
-  if (!guides.length) return null
-  return (
-    <section className="container section-y reveal">
-      <SectionHeader label="Plan your trip" action={{ text: 'All guides', href: '/blog' }} />
-      <ul className="home-guides">
-        {guides.map((g) => (
-          <li key={g.href}>
-            <Link href={g.href} prefetch={false} className="home-guide">
-              <span className="home-guide__photo">
-                <Image src={g.image} alt="" fill sizes="(min-width: 1024px) 34vw, (min-width: 768px) 45vw, 110px" style={{ objectFit: 'cover', objectPosition: g.imagePosition }} />
-              </span>
-              <span className="home-guide__text">
-                <span className="home-guide__title">{g.title}</span>
-                <span className="home-guide__meta">{t('{n} min read').replace('{n}', String(g.readTime))}</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 /**
- * `rideFrom`: the cheapest ride on the fare card (lib/airport-transfers cheapestFare). `areas`: the ride areas with
- * their photos and fares. `guides`: a few of the journal's posts. All worked out by the server page (app/page.tsx).
+ * `rideFrom`: the cheapest ride on the fare card (lib/airport-transfers cheapestFare). `places`: Nassau and the places
+ * our tours go, with their photos and how many tours go there (lib/popular-places). Both read by the server page
+ * (app/page.tsx).
  */
-export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number; areas: RailPlace[]; guides: HomeGuide[] }) {
+export default function FeedView({ rideFrom, places }: { rideFrom: number; places: RailPlace[] }) {
   const { t, unit, formatPrice } = useI18n()
   // Where the guest is staying (lib/stay-area): tour prices from there.
   const stayZone = useStayZone()
@@ -1303,7 +1274,9 @@ export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number
               style={{
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 minHeight: 50, padding: '0 24px', borderRadius: 9999,
-                background: 'rgba(255,255,255,0.16)', color: '#fff',
+                // The outline button's glass further down (0.08): at 0.16 its words fell short over the film's brightest
+                // water, 11 seconds in (Dec 21 2026).
+                background: 'rgba(255,255,255,0.08)', color: '#fff',
                 border: '1px solid rgba(255,255,255,0.5)',
                 fontFamily: 'var(--font-dm-sans)', fontSize: 15, fontWeight: 600,
                 textDecoration: 'none',
@@ -1383,7 +1356,9 @@ export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number
                 kicker: 'Private tours',
                 icon: <Route size={18} color="var(--gold-warm)" />,
                 title: 'See the island with your own driver',
-                body: 'Pick a tour and it is yours alone. Your driver picks you up at your hotel, your villa or your ship in a private vehicle, shows you around and brings you back.',
+                // What every tour does: the ride to the dolphins starts at a hotel or villa, never the ship, and its driver
+                // takes you to the dolphins rather than around the island (lib/tour-facts hotelOnlyTours).
+                body: 'Pick a tour and it is yours alone. Your driver picks you up at your hotel or villa in a private vehicle and brings you back.',
                 steps: [
                   'Choose the tour you like',
                   'Tell us your hotel, villa or cruise ship',
@@ -1513,18 +1488,24 @@ export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number
         </div>
       </section>
 
-      {/* ═══ DESTINATIONS: every part of the island we drive to, with its fare ═══ */}
-      <DestinationRail places={areas} />
+      {/* ═══ DESTINATIONS: Nassau and the places our tours go ═══ */}
+      <DestinationRail places={places} />
 
-      {/* ═══ OUR TOURS ═══ */}
-      <section className="section-y reveal" style={{ background: 'var(--bg-dark)' }}>
+      {/* ═══ A Taste of Nassau: restaurants we recommend, never booked (lib/restaurants), on the dark ground between
+          Popular destinations and Private tours (owner, Dec 21 2026: "place A Taste of Nassau before experiences on
+          the home page and switch the background images"), so light and dark still take turns down the page ═══ */}
+      <TasteOfNassau />
+
+      {/* ═══ OUR TOURS: on the light ground since A Taste of Nassau took the dark one above it (Dec 21 2026). Deep aqua
+          for the label and the link, never gold on white; the cards keep their own dark plates. ═══ */}
+      <section className="section-y reveal">
         <div className="container">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-            <Compass size={16} color="var(--gold-warm)" />
+            <Compass size={16} color="var(--accent)" aria-hidden="true" />
             <span style={{
               fontFamily: 'var(--font-dm-sans)', fontWeight: 600,
               fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.08em',
-              color: 'var(--gold-warm)',
+              color: 'var(--accent)',
             }}>
               {t('Private tours')}
             </span>
@@ -1532,16 +1513,16 @@ export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number
           <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px 24px', marginBottom: 32 }}>
             <h2 style={{
               fontFamily: 'var(--font-dm-sans)', fontWeight: 700,
-              fontSize: 'var(--fs-h2)', color: 'white',
+              fontSize: 'var(--fs-h2)', color: 'var(--text-primary)',
               lineHeight: 1.15, letterSpacing: '-0.02em',
             }}>
               {t('See Nassau with your own driver.')}
               <br />
-              <span style={{ color: 'var(--text-on-dark-2)' }}>{t('One price for your whole group.')}</span>
+              <span style={{ color: 'var(--text-secondary)' }}>{t('One price for your whole group.')}</span>
             </h2>
             <Link href="/explore" style={{
               display: 'inline-flex', alignItems: 'center', minHeight: 44,
-              fontFamily: 'var(--font-dm-sans)', fontSize: 15, fontWeight: 600, color: 'var(--gold-warm)',
+              fontFamily: 'var(--font-dm-sans)', fontSize: 15, fontWeight: 600, color: 'var(--accent)',
             }}>
               {t('See all experiences')}<Arrow />
             </Link>
@@ -1553,9 +1534,12 @@ export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number
             {/* The lead tour, large */}
             {leadTours[0] && (
               <a href={`/experience/${slugify(leadTours[0].title)}`} className="photo-card" style={{
-                gridRow: 'span 2', aspectRatio: 'auto',
+                // Four tours stand two by two, the lead one the same 16:10 as the others (globals.css .grid-trending):
+                // spanning two rows it left the fourth slot empty.
+                ...(leadTours.length === 4
+                  ? { width: '100%', minWidth: 0, minHeight: 196, aspectRatio: '16 / 10' }
+                  : { gridRow: 'span 2', aspectRatio: 'auto', minHeight: 420 }),
                 display: 'flex', alignItems: 'flex-end', padding: 24,
-                minHeight: 420,
               }}>
                 <InView><Image src={leadTours[0].image} alt={leadTours[0].title} fill sizes="(max-width:768px) 100vw, 40vw" style={{ objectFit: 'cover', objectPosition: leadTours[0].imagePosition }} /></InView>
                 {/* The words sit on their own dark plate (.photo-text), which holds AA over any photo. */}
@@ -1660,9 +1644,6 @@ export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number
       {/* ═══ ALL EXPERIENCES: the tours not already shown, if any ═══ */}
       <AllExperiencesSection />
 
-      {/* ═══ GUIDES ═══ */}
-      <GuidesSection guides={guides} />
-
       {/* ═══ THE MAPL Tours DIFFERENCE ═══ */}
       <section style={{ background: 'var(--bg-dark)', position: 'relative', overflow: 'hidden' }}>
         <div className="mapl-diff">
@@ -1672,8 +1653,9 @@ export default function FeedView({ rideFrom, areas, guides }: { rideFrom: number
               src={CULTURE_IMAGE}
               alt={CULTURE_IMAGE_ALT}
               // The photo is wider than its box at every width from a tablet up, so it is drawn wider than the box: the
-              // hint is the width drawn, not the box's, or a tablet gets a file a third of the size it shows.
-              fill sizes="(max-width: 767px) 125vw, (max-width: 1023px) 300vw, (max-width: 1439px) 155vw, 75vw"
+              // hint is the width drawn, not the box's, or a tablet gets a file a third of the size it shows. Measured
+              // with a 3:2 photo, Dec 20 2026: 271vw at 768, 152 at 1024, 100 at 1366, 95 at 1440, 89 at 1536, 71 at 1680.
+              fill sizes="(max-width: 767px) 125vw, (max-width: 1023px) 300vw, (max-width: 1439px) 155vw, (max-width: 1599px) 95vw, 75vw"
               style={{ objectFit: 'cover', objectPosition: CULTURE_IMAGE_POSITION }}
             /></InView>
             <div style={{

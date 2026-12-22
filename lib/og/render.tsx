@@ -1,5 +1,5 @@
 /**
- * Draws a share card (lib/og/card-data) as a 1200x630 PNG with next/og (Satori lays it out, resvg paints it), for the
+ * Draws a share card (lib/og/card-data) at 1200x630 with next/og (Satori lays it out, resvg paints it), for the
  * card routes (app/og) and the home page's file-convention image (app/opengraph-image.tsx).
  *
  * The system, the same on every card:
@@ -21,8 +21,11 @@
  *
  * Photos are the site's own WebP files, which the renderer cannot decode: sharp crops each to the exact box at the
  * card's crop point and hands it over as a JPEG data URI, so no new file is written. The PNG the renderer paints is
- * then reduced to an indexed palette (sharp, libimagequant): a photo half of a card is about 900 KB as a full-colour
- * PNG and well under 300 KB this way.
+ * then encoded for the share (cardFormat): a card with a photo as a full-colour JPEG (4:4:4, so the words keep their
+ * colour edges), at the highest quality from 90 that keeps it under the budget, 238 KB at most (Dec 20 2026: the
+ * owner asked for the share images to be "optimized like the other images"; the 256-colour palette they were reduced
+ * to before banded the skies and grained the sea); a map card, flat colours and fine lines, as an indexed PNG, crisp
+ * and about 40 KB.
  *
  * Satori lays a React fragment's children out as a row, so nothing here uses one: columns are `stack`, and lists of
  * elements are arrays.
@@ -89,10 +92,27 @@ export interface RenderOptions {
 /** WhatsApp shows a link's large preview only for an image under 300 KB: every card stays under this, with room. */
 export const MAX_CARD_BYTES = 280 * 1024
 
+/** The qualities a photo card's JPEG is tried at, best first: every card fits at 86 or better (Dec 20 2026). */
+const JPEG_QUALITIES = [90, 88, 86, 84, 82]
+
 /**
- * How much the photos are softened, tried in turn until the card keeps its budget: none for most cards; a Gaussian
- * sigma of 0.7 to 1.3 pixels for a photo dense with leaves or spray, which an indexed PNG cannot hold under 300 KB
- * sharp. At the sizes a card is seen (600 pixels wide at most, its photo half that) the softening does not show.
+ * How a card is sent: a JPEG where it carries a photo, which keeps every colour of it; an indexed PNG for a map card
+ * (the rides, the areas and the hotels), whose flat colours and fine lines a palette holds exactly, at a third of a
+ * JPEG's size.
+ */
+export function cardFormat(card: OgCard): 'jpeg' | 'png' {
+  return 'photo' in card ? 'jpeg' : 'png'
+}
+
+/** The card's file type, for its response and the metadata image's contentType. */
+export function cardContentType(card: OgCard): 'image/jpeg' | 'image/png' {
+  return cardFormat(card) === 'jpeg' ? 'image/jpeg' : 'image/png'
+}
+
+/**
+ * How much the photos are softened, tried in turn until the card keeps its budget: none for every card today (a JPEG
+ * holds the densest photo at quality 86); a Gaussian sigma of 0.7 to 1.3 pixels would follow for a photo too dense
+ * even for that. At the sizes a card is seen (600 pixels wide at most, its photo half that) the softening does not show.
  */
 const SOFTEN_STEPS = [0, 0.7, 0.9, 1.1, 1.3]
 
@@ -780,30 +800,43 @@ export async function cardElement(card: OgCard): Promise<ReactElement> {
 }
 
 /**
- * The card's PNG: drawn, then reduced to an indexed palette (see the header), with the photos softened only as far as
- * the budget needs (SOFTEN_STEPS). Throws when even the most softening leaves it over MAX_CARD_BYTES.
+ * The card's file: drawn, then encoded as cardFormat says (see the header): a photo card's JPEG at the best quality
+ * that keeps the budget, a map card's indexed PNG, with the photos softened only as far as the budget then needs
+ * (SOFTEN_STEPS). `raw` is the renderer's own full-colour PNG, before any of that, for the contrast audit. Throws when
+ * even the most softening leaves it over MAX_CARD_BYTES.
  */
-export async function renderCardDetailed(card: OgCard, opts: RenderOptions = {}): Promise<{ png: Buffer; soften: number }> {
+export async function renderCardDetailed(
+  card: OgCard,
+  opts: RenderOptions = {},
+): Promise<{ image: Buffer; soften: number; type: 'image/jpeg' | 'image/png' }> {
   for (const step of opts.soften != null ? [opts.soften] : SOFTEN_STEPS) {
-    const out = await drawing.run({ hidden: !!opts.hideText, soften: step }, async () => {
+    const raw = await drawing.run({ hidden: !!opts.hideText, soften: step }, async () => {
       const element = await cardElement(card)
-      const raw = Buffer.from(await new ImageResponse(element, { width: OG_WIDTH, height: OG_HEIGHT, fonts: ogFonts() }).arrayBuffer())
-      if (opts.raw) return raw
-      return sharp(raw).png({ palette: true, colours: 256, quality: 100, dither: 1, effort: 10, compressionLevel: 9 }).toBuffer()
+      return Buffer.from(await new ImageResponse(element, { width: OG_WIDTH, height: OG_HEIGHT, fonts: ogFonts() }).arrayBuffer())
     })
-    if (opts.raw || out.length <= MAX_CARD_BYTES || opts.soften != null) return { png: out, soften: step }
+    if (opts.raw) return { image: raw, soften: step, type: 'image/png' }
+    if (cardFormat(card) === 'jpeg') {
+      for (const quality of JPEG_QUALITIES) {
+        const out = await sharp(raw).jpeg({ quality, chromaSubsampling: '4:4:4', mozjpeg: true }).toBuffer()
+        const last = quality === JPEG_QUALITIES[JPEG_QUALITIES.length - 1]
+        if (out.length <= MAX_CARD_BYTES || (last && opts.soften != null)) return { image: out, soften: step, type: 'image/jpeg' }
+      }
+      continue
+    }
+    const out = await sharp(raw).png({ palette: true, colours: 256, quality: 100, dither: 1, effort: 10, compressionLevel: 9 }).toBuffer()
+    if (out.length <= MAX_CARD_BYTES || opts.soften != null) return { image: out, soften: step, type: 'image/png' }
   }
   throw new Error(`The share card /og/${card.segments.join('/')} stays over ${MAX_CARD_BYTES} bytes`)
 }
 
 export async function renderCard(card: OgCard, opts: RenderOptions = {}): Promise<Buffer> {
-  return (await renderCardDetailed(card, opts)).png
+  return (await renderCardDetailed(card, opts)).image
 }
 
-/** The card as a route's response: a PNG, cached for a year (its address changes with what it shows: lib/og/card-data). */
+/** The card as a route's response, a JPEG or a PNG (cardFormat), cached for a year (its address changes with what it shows: lib/og/card-data). */
 export async function cardResponse(card: OgCard): Promise<Response> {
-  const body = await renderCard(card)
-  return new Response(new Uint8Array(body), {
-    headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=31536000, immutable' },
+  const { image, type } = await renderCardDetailed(card)
+  return new Response(new Uint8Array(image), {
+    headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable' },
   })
 }

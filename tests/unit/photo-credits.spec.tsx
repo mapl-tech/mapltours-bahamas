@@ -50,6 +50,16 @@ describe('photo credits', () => {
     }
   })
 
+  test('our own words on the page are in American spelling: what each photo shows and what we changed', () => {
+    // A maker's title is theirs, kept as written, and a place keeps its own name ("Nassau Harbour", "Harbour Island").
+    const proper = /Nassau Harbour|Harbour Island|Harbour Lighthouse|Governor's Harbour|Harbour Bay/g
+    const BRITISH = /\b(harbour|colour|centre|metres?|neighbour|favourite|flavour|grey|travell(ed|ing))\b/i
+    for (const c of PHOTO_CREDITS) {
+      expect(c.shows.replace(proper, ''), c.file).not.toMatch(BRITISH)
+      expect(c.changes, c.file).not.toMatch(BRITISH)
+    }
+  })
+
   test('it is linked from every page\'s footer, kept out of search results and off the sitemap', () => {
     expect(read('components/Footer.tsx')).toContain("{ label: 'Photo credits', href: '/credits' }")
     expect(metadata.robots).toMatchObject({ index: false, follow: true })

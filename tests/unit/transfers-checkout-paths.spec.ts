@@ -28,12 +28,21 @@ const db = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>,
   seq: 0,
   intents: new Map<string, { id: string; client_secret: string; status: string; amount: number; metadata: Record<string, string>; description?: string; receipt_email?: string }>(),
+  /** The first answer to each idempotency key, as it was given. */
   idem: new Map<string, string>(),
   /** Every intent the route asked Stripe to cancel (and Stripe accepted). */
   canceled: [] as string[],
   /** Booking ids releaseGiftClaim was called for. */
   released: [] as string[],
   giftBalanceCents: 0,
+  /** What each settle by gift card alone was asked for. */
+  giftPaid: [] as Record<string, unknown>[],
+  /** What the database says of the gift card instead of doing it: no answer, or a booking that has ended. */
+  giftSays: null as null | 'again' | 'ended' | 'unknown' | 'closed' | 'already',
+  /** Runs instead of writing a booking's lines, which then fails. */
+  itemsFail: null as null | ((bookingId: string) => void),
+  /** Stripe cannot be asked about an intent. */
+  stripeDown: false,
   /** Booking ids the ops calendar sync was asked to add. */
   calendar: [] as string[],
   /** How the calendar answers: fine, a failure, a throw, or never. */
@@ -43,7 +52,9 @@ const db = vi.hoisted(() => ({
   /** Makes a matching UPDATE fail with a database error. */
   failUpdate: null as ((table: string, patch: Record<string, unknown>) => boolean) | null,
   /** Makes a matching read fail with a database error. */
-  failSelect: null as ((table: string) => boolean) | null,
+  failSelect: null as ((table: string, cols: string) => boolean) | null,
+  /** Awaited before any call to the database: a test holds one there, as a stalled connection would. */
+  before: null as ((call: { table: string; op: string; payload: Record<string, unknown> }) => Promise<void> | void) | null,
   /** The item rows each booking was last given (replace_booking_items replaces them wholesale). */
   items: new Map<string, Record<string, unknown>[]>(),
 }))
@@ -63,7 +74,10 @@ vi.mock('stripe', () => {
     paymentIntents = {
       create: async (params: Record<string, unknown>, opts?: { idempotencyKey?: string }) => {
         const key = opts?.idempotencyKey
-        if (key && db.idem.has(key)) return db.intents.get(db.idem.get(key)!)!
+        // As Stripe does (docs.stripe.com/api/idempotent_requests): the FIRST answer again, not the intent as it is now.
+        const kept = key ? (JSON.parse(db.idem.get(key) ?? 'null') as { asked: string; pi: object } | null) : null
+        if (kept && kept.asked !== JSON.stringify(params)) throw Object.assign(new StripeError('Keys for idempotent requests can only be used with the same parameters they were first used with.'), { type: 'StripeIdempotencyError', statusCode: 400 })
+        if (kept) return { ...kept.pi, lastResponse: { headers: { 'idempotent-replayed': 'true' } } }
         const id = `pi_${++db.seq}`
         const pi = {
           id,
@@ -75,11 +89,12 @@ vi.mock('stripe', () => {
           receipt_email: params.receipt_email as string | undefined,
         }
         db.intents.set(id, pi)
-        if (key) db.idem.set(key, id)
+        if (key) db.idem.set(key, JSON.stringify({ asked: JSON.stringify(params), pi }))
         db.onCreate?.(pi)
         return pi
       },
       retrieve: async (id: string) => {
+        if (db.stripeDown) throw new StripeError('An error occurred with our connection to Stripe.')
         const pi = db.intents.get(id)
         if (!pi) throw missing(id)
         return pi
@@ -92,6 +107,7 @@ vi.mock('stripe', () => {
         return pi
       },
       cancel: async (id: string) => {
+        if (db.stripeDown) throw new StripeError('An error occurred with our connection to Stripe.')
         const pi = db.intents.get(id)
         if (!pi) throw missing(id)
         if (['succeeded', 'processing', 'canceled'].includes(pi.status)) {
@@ -113,20 +129,40 @@ vi.mock('@/lib/checkout-schema', () => ({
 }))
 vi.mock('@/lib/gift-redemption', () => ({
   claimGiftCard: async (_s: unknown, _code: string, capCents: number, bookingId: string) => {
+    if (db.giftSays === 'again') return { ok: false, again: true, message: 'Could not apply that gift card. Please try again.' }
+    if (db.giftSays === 'ended') return { ok: false, ended: true, message: 'Could not apply that gift card. Please try again.' }
     if (!db.giftBalanceCents) return { ok: false, message: 'That gift card has no balance left.' }
     const amountCents = Math.min(db.giftBalanceCents, capCents)
     ;(db.tables.gift_card_redemptions ??= []).push({
       id: `gr_${++db.seq}`, booking_id: bookingId, gift_card_id: 'gc_1', status: 'reserved', amount: amountCents / 100,
     })
+    // gift_hold writes the booking's own record with it.
+    const b = (db.tables.bookings ?? []).find((r) => r.id === bookingId)
+    if (b) Object.assign(b, { gift_card_id: 'gc_1', gift_card_amount: amountCents / 100 })
     return { ok: true, claim: { amountCents, amount: amountCents / 100, giftCardId: 'gc_1' } }
+  },
+  unmarkGiftCard: async (_s: unknown, bookingId: string) => {
+    if ((db.tables.gift_card_redemptions ?? []).some((r) => r.booking_id === bookingId && ['reserved', 'spent'].includes(String(r.status)))) return true
+    for (const b of db.tables.bookings ?? []) if (b.id === bookingId) Object.assign(b, { gift_card_id: null, gift_card_amount: null })
+    return true
   },
   releaseGiftClaim: async (_s: unknown, bookingId: string) => {
     db.released.push(bookingId)
     for (const r of db.tables.gift_card_redemptions ?? []) {
       if (r.booking_id === bookingId && r.status === 'reserved') r.status = 'released'
     }
+    return true
   },
-  settleGiftClaim: async () => {},
+  // gift_pay: paid, spent, the reward used and the code counted, in one step.
+  payWithGift: async (_s: unknown, bookingId: string, extras: Record<string, unknown> = {}) => {
+    db.giftPaid.push({ bookingId, ...extras })
+    if (db.giftSays) return { state: db.giftSays }
+    const b = (db.tables.bookings ?? []).find((r) => r.id === bookingId)
+    if (b?.status !== 'pending') return { state: b?.status === 'paid' ? 'already' : 'closed' }
+    Object.assign(b, { status: 'paid', paid_at: new Date().toISOString() })
+    for (const r of db.tables.gift_card_redemptions ?? []) if (r.booking_id === bookingId && r.status === 'reserved') r.status = 'spent'
+    return { state: 'paid', rewardUsed: extras.rewardId ? true : null, coupon: extras.coupon ? 'counted' : null }
+  },
 }))
 vi.mock('@/lib/email/booking', () => ({
   maybeSendTravelerConfirmation: async () => ({ ok: true }),
@@ -134,13 +170,17 @@ vi.mock('@/lib/email/booking', () => ({
   resolveOpsRecipients: () => [],
 }))
 vi.mock('@/lib/booking-items', () => ({
-  replaceBookingItems: async (_s: unknown, bookingId: string, rows: Record<string, unknown>[]) => {
+  replaceBookingItems: async (_s: unknown, bookingId: string, rows: Record<string, unknown>[], attempt: string | null) => {
+    await db.before?.({ table: 'booking_items', op: 'lines', payload: { attempt } })
+    // order_lines (migration 049): not under a closed name, and only while the booking waits to be paid.
+    if ((db.tables.closed_attempts ?? []).some((a) => a.id === attempt)) return { error: null, refused: 'closed' }
+    if ((db.tables.bookings ?? []).find((b) => b.id === bookingId)?.status !== 'pending') return { error: null, refused: 'not_pending' }
+    if (db.itemsFail) { db.itemsFail(bookingId); return { error: { message: 'connection failure' } } }
     db.items.set(bookingId, rows.map((r) => ({ ...r })))
     return { error: null }
   },
 }))
 vi.mock('@/lib/email/send', () => ({ sendEmail: async () => ({ ok: true }), operatorAlertRecipients: () => [] }))
-vi.mock('@/lib/coupon-redemption', () => ({ consumeCoupon: async () => ({ ok: true }) }))
 vi.mock('@/lib/google-calendar', () => ({
   syncBookingToCalendar: (b: { id: string; status?: string }) => {
     db.calendar.push(b.id)
@@ -157,8 +197,20 @@ function builder(table: string) {
   const preds: Pred[] = []
   let op: 'select' | 'insert' | 'update' | 'delete' = 'select'
   let payload: Row = {}
+  let cols = ''
   let lim = Infinity
   const run = (): { data: Row[] | null; error: { code?: string; message: string } | null } => {
+    if (many) {
+      if (db.failUpdate?.(table, many[0] ?? {})) return { data: null, error: { code: '08006', message: 'connection failure' } }
+      for (const r of many) if (!rows.some((x) => x.id === r.id)) rows.push({ ...r })
+      return { data: null, error: null }
+    }
+    // Migration 049's triggers: nothing is written, or held, under a name the page has closed.
+    const closed = (name: unknown) => !!name && (db.tables.closed_attempts ?? []).some((a) => a.id === name)
+    const underClosedName = (op === 'insert' || op === 'update') && (
+      (table === 'bookings' && closed(payload.attempt_id)) ||
+      (table === 'user_rewards' && payload.status === 'reserved' && closed((db.tables.bookings ?? []).find((b) => b.id === payload.used_on_booking_id)?.attempt_id)))
+    if (underClosedName) return { data: null, error: { code: 'P0001', message: 'closed_attempt' } }
     if (op === 'insert') {
       const r: Row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...payload }
       if (
@@ -173,7 +225,7 @@ function builder(table: string) {
     if (op === 'update' && db.failUpdate?.(table, payload)) {
       return { data: null, error: { code: '08006', message: 'connection failure' } }
     }
-    if (op === 'select' && db.failSelect?.(table)) return { data: null, error: { code: '08006', message: 'connection failure' } }
+    if (op === 'select' && db.failSelect?.(table, cols)) return { data: null, error: { code: '08006', message: 'connection failure' } }
     const hit = rows.filter((r) => preds.every((p) => p(r))).slice(0, lim)
     if (op === 'update') {
       hit.forEach((r) => Object.assign(r, payload))
@@ -183,35 +235,39 @@ function builder(table: string) {
       hit.forEach((r) => rows.splice(rows.indexOf(r), 1))
       return { data: hit, error: null }
     }
-    return { data: hit, error: null }
+    return { data: cols.includes('booking_items(') ? hit.map((r) => ({ ...r, booking_items: db.items.get(String(r.id)) ?? [] })) : hit, error: null }
   }
+  let many: Row[] | null = null
+  const held = async () => { await db.before?.({ table, op: many ? 'upsert' : op, payload }); return run() }
   const b: Record<string, unknown> = {}
   const ch = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
     fn(...a)
     return b
   }
   Object.assign(b, {
-    select: ch(() => {}),
+    select: ch((c?: string) => { if (op === 'select') cols = String(c ?? '') }),
     insert: ch((r: Row) => { op = 'insert'; payload = r }),
     update: ch((r: Row) => { op = 'update'; payload = r }),
+    upsert: ch((r: Row[]) => { many = r }),
     delete: ch(() => { op = 'delete' }),
     eq: ch((c: string, v: unknown) => { preds.push((r) => String(r[c]) === String(v)) }),
     neq: ch((c: string, v: unknown) => { preds.push((r) => String(r[c]) !== String(v)) }),
     in: ch((c: string, v: unknown[]) => { preds.push((r) => v.map(String).includes(String(r[c]))) }),
     is: ch((c: string, v: unknown) => { preds.push((r) => (r[c] ?? null) === v) }),
+    gte: ch((c: string, v: unknown) => { preds.push((r) => String(r[c] ?? '') >= String(v)) }),
     not: ch(() => {}),
     order: ch(() => {}),
     limit: ch((n: number) => { lim = n }),
     maybeSingle: async () => {
-      const r = run()
+      const r = await held()
       return { data: r.data?.[0] ?? null, error: r.error }
     },
     single: async () => {
-      const r = run()
+      const r = await held()
       const d = r.data?.[0] ?? null
       return { data: d, error: r.error ?? (d ? null : { message: 'no row' }) }
     },
-    then: (ok: (v: unknown) => unknown, err?: (e: unknown) => unknown) => Promise.resolve(run()).then(ok, err),
+    then: (ok: (v: unknown) => unknown, err?: (e: unknown) => unknown) => held().then(ok, err),
   })
   return b
 }
@@ -249,10 +305,15 @@ beforeEach(() => {
   db.canceled = []
   db.released = []
   db.giftBalanceCents = 0
+  db.giftPaid = []
+  db.giftSays = null
+  db.itemsFail = null
+  db.stripeDown = false
   db.calendar = []
   db.calendarMode = 'ok'
   db.onCreate = null
   db.failUpdate = null
+  db.before = null
   db.failSelect = null
   db.items.clear()
 })
@@ -342,6 +403,162 @@ describe('POST /api/transfers/checkout: supersedeBookingId', () => {
 // phone on roaming data) and the guest tapped Pay again. The page asks past its settled intent and names the booking it
 // holds; the route only ever looked for that booking among pending and declined rows, so it minted a second intent and
 // the card was charged twice. Reproduced in a browser against this code before the fix.
+/**
+ * The page never heard about an order it sent, and names it by the name it gave it (lib/already-paid unheardBookings).
+ * Found by an independent review, Dec 21 2026: past ten minutes, after a reload, or with the email corrected, the trip was
+ * sold again; and one still unpaid sat on the guest's gift card for half an hour, "already been used up".
+ */
+describe('POST /api/transfers/checkout: an order the page never heard about, by the name it gave it', () => {
+  const GIFT = 'MAPL-ACDE-FHJK'
+  const [N1, N2, N3] = ['1a1a1a1a-0000-4000-8000-000000000001', '2b2b2b2b-0000-4000-8000-000000000002', '3c3c3c3c-0000-4000-8000-000000000003']
+  /** The order goes through, and the answer never reaches the page. */
+  const unheardOf = async (n: number, extra: Record<string, unknown> = {}) => String((await (await post(order(n, { attempt: N1, ...extra }))).json()).bookingId)
+  const long = 3 * 3_600_000
+
+  it('paid for by its gift card, hours ago, and everything changed since: it is their trip, and nothing else is bought', async () => {
+    db.giftBalanceCents = 100_000
+    const a = await unheardOf(2, { giftCode: GIFT })
+    bookingRow(a).paid_at = new Date(Date.now() - long).toISOString()
+    const changed = order(3, { giftCode: GIFT, customer: { ...customer, email: 'corrected@example.com' }, attempt: N2, unheard: [N1] })
+    expect(await (await post(changed)).json()).toMatchObject({ alreadyPaid: true, bookingId: a })
+    // The very same order, asked for again from the same page: the same.
+    expect(await (await post(order(2, { giftCode: GIFT, attempt: N3, unheard: [N1, N2] }))).json()).toMatchObject({ alreadyPaid: true, bookingId: a })
+    expect([db.tables.bookings.length, db.intents.size]).toEqual([1, 0])
+  })
+
+  it('never paid for: it is ended first, and what it held is there for this one', async () => {
+    db.giftBalanceCents = 1000
+    const a = await unheardOf(2, { giftCode: GIFT })
+    expect(redemption(a)?.status).toBe('reserved')
+    const b = await (await post(order(3, { giftCode: GIFT, customer: { ...customer, email: 'corrected@example.com' }, attempt: N2, unheard: [N1] }))).json()
+    expect(b).toMatchObject({ giftAmount: 10, clientSecret: expect.any(String) })
+    expect([bookingRow(a).status, redemption(a)?.status, payable().length]).toEqual(['canceled', 'released', 1])
+  })
+
+  it('the same order again is the same booking: it is not ended, and it takes the newest name', async () => {
+    const a = await unheardOf(2)
+    const again = await (await post(order(2, { attempt: N2, unheard: [N1] }))).json()
+    expect([again.bookingId, bookingRow(a).status, bookingRow(a).attempt_id]).toEqual([a, 'pending', N2])
+    // Unheard again, and found by either.
+    expect((await (await post(order(3, { attempt: N3, unheard: [N1, N2] }))).json()).clientSecret).toBeTruthy()
+    expect([bookingRow(a).status, payable().length]).toEqual(['canceled', 1])
+  })
+
+  it('it cannot be read: no money is taken on a guess, and nothing is made', async () => {
+    const a = await unheardOf(2)
+    db.failSelect = (t, cols) => t === 'bookings' && cols === 'id, email, status, stripe_payment_id'
+    const res = await post(order(3, { attempt: N2, unheard: [N1] }))
+    expect([res.status, (await res.json()).error]).toEqual([503, PAYMENT_STATE_UNKNOWN])
+    expect([bookingRow(a).status, db.tables.bookings.length]).toEqual(['pending', 1])
+  })
+
+  it('the names are closed before they are looked for, or nothing is looked for: a request still at work can pay for nothing more', async () => {
+    const a = await unheardOf(2)
+    db.failUpdate = (t) => t === 'closed_attempts'
+    expect((await post(order(3, { attempt: N2, unheard: [N1] }))).status).toBe(503)
+    expect([bookingRow(a).status, db.tables.bookings.length]).toEqual(['pending', 1])
+    db.failUpdate = null
+    expect((await (await post(order(3, { attempt: N2, unheard: [N1] }))).json()).clientSecret).toBeTruthy()
+    expect(db.tables.closed_attempts.map((r) => r.id)).toEqual([N1])
+    // An order with nothing unheard before it closes nothing.
+    await post(order(3, { attempt: N3 }))
+    expect(db.tables.closed_attempts).toHaveLength(1)
+  })
+
+  it('its payment is going through: this one waits for it', async () => {
+    const a = await unheardOf(2)
+    intentOf(a).status = 'processing'
+    expect((await post(order(3, { attempt: N2, unheard: [N1] }))).status).toBe(409)
+    expect(payable()).toEqual([])
+  })
+
+  it('a name nobody gave, or one that is not a name, finds nothing and stands in nobody\'s way', async () => {
+    const a = await unheardOf(2)
+    for (const unheard of [[N3], ['x', 7, null, {}], 'x', {}, null]) {
+      db.tables.bookings = db.tables.bookings.filter((b) => b.id === a)
+      expect((await (await post(order(3, { attempt: 'not-a-name', unheard }))).json()).clientSecret, JSON.stringify(unheard)).toBeTruthy()
+    }
+    expect(bookingRow(a).status).toBe('pending')
+    expect(db.tables.bookings.at(-1)?.attempt_id).toBeUndefined()
+  })
+})
+
+/**
+ * A request hangs, the page moves on from it, and then it wakes (found by an independent review, Dec 21 2026).
+ *
+ * The guest corrected their hotel, tapped again and paid; the first request woke, found the same waiting booking, and put
+ * the old details back: in the confirmation, and in the partner's alert. Or it ended the payment the guest had gone back
+ * to, or took their reward. So it is held here at each of its calls to the database in turn, and wakes once the guest is done.
+ */
+describe('POST /api/transfers/checkout: a request the page has moved on from wakes up late', () => {
+  const [N0, N1, N2] = ['0f0f0f0f-0000-4000-8000-000000000000', '1a1a1a1a-0000-4000-8000-000000000001', '2b2b2b2b-0000-4000-8000-000000000002']
+  /** `late` is sent and held at its `at`-th call; then the guest does `meanwhile`; then it wakes and ends. Null once it makes no such call. */
+  async function heldAt(at: number, late: Record<string, unknown>, meanwhile: () => Promise<unknown>) {
+    let [n, mine] = [0, true]
+    let wake!: () => void
+    let stalled!: () => void
+    const [asleep, there] = [new Promise<void>((r) => { wake = r }), new Promise<void>((r) => { stalled = r })]
+    db.before = async () => { if (mine && ++n === at) { mine = false; stalled(); await asleep } }
+    const answer = post(late)
+    const reached = await Promise.race([there.then(() => true), answer.then(() => false)])
+    mine = false
+    if (!reached) return null
+    await meanwhile()
+    wake()
+    return (await answer).json() as Promise<Record<string, unknown>>
+  }
+  const fresh = (tables: Record<string, Row[]> = {}) => { db.tables = structuredClone(tables); db.intents.clear(); db.idem.clear(); db.canceled = []; db.before = null }
+  const flight = (id: string) => db.items.get(id)?.[0]?.arrival_flight
+  const oldRide = { customer: { ...customer, phone: '+1 555 0999' }, items: [{ ...ride(2), arrivalFlight: 'OLD1' }] }
+
+  it.each([true, false])('the corrected phone and flight stay on the booking, wherever it was held (paid for by then: %s)', async (pays) => {
+    let at = 1
+    for (; ; at++) {
+      fresh()
+      db.items.clear()
+      let kept = ''
+      const late = await heldAt(at, order(2, { ...oldRide, attempt: N1 }), async () => {
+        const now = await (await post(order(2, { attempt: N2, unheard: [N1] }))).json()
+        expect(now.clientSecret, `held at ${at}`).toBeTruthy()
+        kept = String(now.bookingId)
+        if (pays) settle(kept)
+      })
+      if (!late) break
+      expect(bookingRow(kept), `held at ${at}`).toMatchObject({ status: pays ? 'paid' : 'pending', phone: customer.phone, attempt_id: N2 })
+      expect(flight(kept), `held at ${at}`).toBe('AA1234')
+      expect(intentOf(kept).status, `held at ${at}`).toBe(pays ? 'succeeded' : 'requires_payment_method')
+      expect(db.tables.bookings.filter((b) => b.id !== kept && ['pending', 'paid'].includes(String(b.status))), `held at ${at}`).toEqual([])
+      expect(late.clientSecret, `held at ${at}`).toSatisfy((s: unknown) => s === undefined || s === intentOf(kept).client_secret)
+    }
+    expect(at).toBeGreaterThan(6)
+  })
+
+  it('the order the guest has gone back to can still be paid for', async () => {
+    let at = 1
+    for (; ; at++) {
+      fresh()
+      const a = await (await post(order(2, { attempt: N0 }))).json()
+      const late = await heldAt(at, order(3, { attempt: N1, supersedeBookingId: a.bookingId }), async () => {
+        // Held past that point it has ended the order already, and going back starts it afresh.
+        const back = await (await post(order(2, { attempt: N2, unheard: [N1], supersedeBookingId: a.bookingId }))).json()
+        expect(back.clientSecret, `held at ${at}`).toBeTruthy()
+        a.bookingId = back.bookingId
+      })
+      if (!late) break
+      expect([bookingRow(a.bookingId).status, intentOf(a.bookingId).status, payable().length], `held at ${at}`).toEqual(['pending', 'requires_payment_method', 1])
+    }
+    expect(at).toBeGreaterThan(10)
+  })
+
+  it('nor is a booking that was paid for in the moment between ever written over, by a page that gives no names', async () => {
+    const a = await (await post(order(2))).json()
+    db.before = ({ table, op }) => { if (table === 'bookings' && op === 'update') settle(a.bookingId) }
+    const again = await (await post(order(2, oldRide))).json()
+    expect(again).toMatchObject({ alreadyPaid: true, bookingId: a.bookingId })
+    expect([bookingRow(a.bookingId).status, bookingRow(a.bookingId).phone, flight(a.bookingId)]).toEqual(['paid', customer.phone, 'AA1234'])
+  })
+})
+
 describe('POST /api/transfers/checkout: the page names a booking it has already paid for', () => {
   const paidRide = async () => {
     const aj = await (await post(order(2))).json()
@@ -460,6 +677,78 @@ describe('POST /api/transfers/checkout: a ride a gift card has just settled, ask
   })
 })
 
+// Dec 21 2026: the twin of the tour route's block of the same name (a card with change left on it is not refused).
+describe('POST /api/transfers/checkout: a gift card with change left on it, asked again for the ride it has just paid for', () => {
+  const CODE = 'MAPL-ACDE-FHJK'
+  const claims = () => (db.tables.gift_card_redemptions ?? []).length
+  beforeEach(() => { db.giftBalanceCents = 100_000; db.tables.gift_cards = [{ id: 'gc_1', code: CODE }] })
+  const covered = async () => {
+    const aj = await (await post(order(2, { giftCode: CODE }))).json()
+    expect(aj.fullyCoveredByGift).toBe(true)
+    return String(aj.bookingId)
+  }
+  const ask = async (passengers: number, extra: Record<string, unknown> = {}) => (await post(order(passengers, { giftCode: CODE, ...extra }))).json()
+
+  it('is answered with its confirmation: one booking, one debit, nothing to pay', async () => {
+    const a = await covered()
+    expect(await ask(2)).toMatchObject({ alreadyPaid: true, bookingId: a })
+    expect(await ask(2, { couponCode: 'USEDUP5' })).toMatchObject({ alreadyPaid: true, bookingId: a })
+    expect(await ask(2, { customer: { ...customer, email: 'guest.fixed@example.com' } })).toMatchObject({ alreadyPaid: true, bookingId: a })
+    // Only the flight number put right: the same ride, already paid.
+    expect(await ask(2, { items: [{ ...ride(2), arrivalFlight: 'AA4321' }] })).toMatchObject({ alreadyPaid: true, bookingId: a })
+    expect((db.tables.bookings ?? []).map((r) => [r.id, r.status])).toEqual([[a, 'paid']])
+    expect(claims()).toBe(1)
+    expect(db.intents.size).toBe(0)
+  })
+
+  it('settled while the second request was being answered: the row it made is dropped, and the card is not touched', async () => {
+    const a = await covered()
+    bookingRow(a).status = 'pending'
+    bookingRow(a).cart_hash = 'the first request, settling'
+    const rows = db.tables.bookings
+    const push = rows.push.bind(rows)
+    rows.push = (...r: Row[]) => { bookingRow(a).status = 'paid'; return push(...r) }
+    expect(await ask(2)).toMatchObject({ alreadyPaid: true, bookingId: a })
+    expect(rows.filter((r) => r.id !== a).map((r) => r.status)).toEqual(['canceled'])
+    expect(claims()).toBe(1)
+  })
+
+  it('another ride on the same card is sold as ever: another party, another landing, the ride home, or ten minutes on', async () => {
+    const a = await covered()
+    expect((await ask(3)).fullyCoveredByGift).toBe(true)
+    expect((await ask(2, { items: [{ ...ride(2), arrivalAt: '2027-06-15T17:05' }] })).fullyCoveredByGift).toBe(true)
+    const home = { destinationId: DEST, tripType: 'one_way' as const, passengers: 2, fromAirport: false, departureAt: '2027-06-20T09:00', departureFlight: 'AA4321' }
+    expect((await ask(2, { items: [home] })).fullyCoveredByGift).toBe(true)
+    bookingRow(a).paid_at = new Date(Date.now() - 11 * 60_000).toISOString()
+    expect((await ask(2)).fullyCoveredByGift).toBe(true)
+    expect(claims()).toBe(5)
+  })
+
+  it('when what the card has paid for cannot be read, nothing is taken on a guess', async () => {
+    await covered()
+    db.failSelect = (t) => t === 'gift_cards'
+    const res = await post(order(2, { giftCode: CODE }))
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toBe(PAYMENT_STATE_UNKNOWN)
+    expect(claims()).toBe(1)
+    expect(db.tables.bookings).toHaveLength(1)
+  })
+})
+
+// Dec 21 2026: Stripe answers the retry's key with its first answer, an intent that reads as payable and is dead.
+describe('POST /api/transfers/checkout: trying again after the payment could not be attached', () => {
+  it.each([1, 2, 3])('after %i failures in a row, the next tap is handed an intent that can be paid', async (times) => {
+    let left = times
+    db.failUpdate = (table, patch) => table === 'bookings' && 'stripe_payment_id' in patch && left-- > 0
+    for (let i = 0; i < times; i++) expect((await post(order(2))).status).toBe(503)
+    const data = await (await post(order(2))).json()
+    expect(intentOf(data.bookingId).status).toBe('requires_payment_method')
+    expect(data.clientSecret).toBe(intentOf(data.bookingId).client_secret)
+    expect(payable()).toHaveLength(1)
+    expect(db.tables.bookings).toHaveLength(1)
+  })
+})
+
 describe('POST /api/transfers/checkout: declined twins of the same ride', () => {
   it('a fresh tab re-POSTing a declined ride cancels the old row and its still-payable intent', async () => {
     db.giftBalanceCents = 1000
@@ -567,15 +856,27 @@ describe('POST /api/transfers/checkout: the verified attach', () => {
     expect(redemption(data.bookingId)?.status).toBe('reserved')
   })
 
-  it('attach write errors: 500, the intent dies, the gift goes back', async () => {
+  // It used to let go of everything and answer 500. Stripe's word that the payment was canceled then ended the booking
+  // between two taps, and the second was told the gift card could not be applied (Dec 21 2026).
+  it('attach write errors: nothing is asked of the guest, the intent dies, and what the order holds waits for the next tap', async () => {
     db.failUpdate = (table, patch) => table === 'bookings' && 'stripe_payment_id' in patch
     const res = await post(body())
     const data = await res.json()
-    expect(res.status).toBe(500)
-    expect(data.error).toBe('Could not attach payment intent')
-    expect(data.bookingId).toBeTruthy()
+    expect([res.status, data.error, data.clientSecret]).toEqual([503, PAYMENT_STATE_UNKNOWN, undefined])
     expect(Array.from(db.intents.values()).map((p) => p.status)).toEqual(['canceled'])
-    expect(redemption(data.bookingId)?.status).toBe('released')
+    expect([redemption(data.bookingId)?.status, db.released]).toEqual(['reserved', []])
+    db.failUpdate = null
+    expect(await (await post(body())).json()).toMatchObject({ bookingId: data.bookingId, giftAmount: Number(redemption(data.bookingId)?.amount), clientSecret: expect.any(String) })
+    expect(payable()).toHaveLength(1)
+  })
+
+  it('Stripe made it and the answer was lost, and the gift card has another balance at the next tap: not refused for a day', async () => {
+    db.onCreate = () => { db.onCreate = null; throw new Error('socket hang up') }
+    expect((await post(body())).status).toBe(500)
+    db.giftBalanceCents = 2000
+    const data = await (await post(body())).json()
+    expect(data).toMatchObject({ giftAmount: 20, clientSecret: expect.any(String) })
+    expect(intentOf(data.bookingId).amount).toBe(Math.round(data.amountDue * 100))
   })
 })
 
@@ -889,5 +1190,187 @@ describe('POST /api/transfers/checkout: a place not on the rate card (owner, Nov
     expect(res.status).toBe(400)
     expect((await res.json()).error).toMatch(/Cart total mismatch/)
     expect(db.intents.size).toBe(0)
+  })
+})
+
+// Found by an independent review, Dec 21 2026: an order changed after its payment could be sold a second time. Each of
+// these ends with one payable intent at most, and none at all when nobody can say whether the first was paid.
+describe('POST /api/transfers/checkout: an earlier order nobody has heard the end of', () => {
+  const first = async () => String((await (await post(order(2))).json()).bookingId)
+  const rest = (a: string) => (db.tables.bookings ?? []).filter((r) => r.id !== a).map((r) => r.status)
+
+  it('paid at Stripe, the webhook not in yet, and the email corrected since: the proof says it is theirs, and Stripe that it is paid', async () => {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key'
+    const a = await first()
+    intentOf(a).status = 'succeeded'
+    const changed = order(3, { customer: { ...customer, email: 'guest.fixed@example.com' }, supersedeBookingId: a })
+    const data = await (await post(changed, `${PROOF_COOKIE}=${bookingProof(a)}`)).json()
+    expect(data).toMatchObject({ alreadyPaid: true, bookingId: a })
+    expect([payable().length, rest(a)]).toEqual([0, ['canceled']])
+  })
+
+  it('Stripe cannot be asked: no second payment on a guess, and the next tap goes through', async () => {
+    const a = await first()
+    db.stripeDown = true
+    const res = await post(order(3, { supersedeBookingId: a }))
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toBe(PAYMENT_STATE_UNKNOWN)
+    // The first is left as it was, and nothing was made ready beside it.
+    expect([bookingRow(a).status, payable().length, rest(a)]).toEqual(['pending', 1, ['canceled']])
+    db.stripeDown = false
+    const again = await (await post(order(3, { supersedeBookingId: a }))).json()
+    expect(again.clientSecret).toBeTruthy()
+    expect([bookingRow(a).status, intentOf(a).status, payable().length]).toEqual(['canceled', 'canceled', 1])
+  })
+
+  it('it cannot be read: the same', async () => {
+    const a = await first()
+    db.failSelect = (t) => t === 'bookings' && (db.tables.bookings ?? []).length > 1
+    expect((await post(order(3, { supersedeBookingId: a }))).status).toBe(503)
+    expect(payable()).toHaveLength(1)
+  })
+
+  it('paid in the moment between: another request settles it as this one ends it', async () => {
+    const a = await first()
+    bookingRow(a).stripe_payment_id = null
+    db.failUpdate = (t, patch) => { if (t === 'bookings' && patch.status === 'canceled' && bookingRow(a).status === 'pending') bookingRow(a).status = 'paid'; return false }
+    expect(await (await post(order(3, { supersedeBookingId: a }))).json()).toMatchObject({ alreadyPaid: true, bookingId: a })
+  })
+
+  it('a declined checkout of this very order that Stripe cannot vouch for stands in the way as well', async () => {
+    const a = await first()
+    bookingRow(a).status = 'failed'
+    db.stripeDown = true
+    expect((await post(order(2))).status).toBe(503)
+    db.stripeDown = false
+    // It had gone through after all: a late decline landed first.
+    intentOf(a).status = 'succeeded'
+    expect(await (await post(order(2))).json()).toMatchObject({ alreadyPaid: true, bookingId: a })
+    expect(payable()).toEqual([])
+  })
+
+  it('its lines could not be written, but a second tap has had it paid for since: the booking stays', async () => {
+    let id = ''
+    db.itemsFail = (bookingId) => { id = bookingId; Object.assign(bookingRow(bookingId), { status: 'paid', stripe_payment_id: 'pi_other_tap' }) }
+    expect((await post(order(2))).status).toBe(500)
+    // It was deleted by its number alone: money taken, and no booking for it.
+    expect(bookingRow(id)?.status).toBe('paid')
+    db.itemsFail = (bookingId) => { id = bookingId }
+    db.tables.bookings.length = 0
+    expect((await post(order(2))).status).toBe(500)
+    expect(bookingRow(id)).toBeUndefined()
+  })
+})
+
+/**
+ * Every answer these routes act on comes from a database that can fail to give one. Taken for "there is nothing there",
+ * it forgot the gift card a booking was holding, asked for the whole price of a trip already paid for, and told a guest
+ * their reward was in use somewhere else (Dec 21 2026).
+ */
+describe('POST /api/transfers/checkout: a question the database does not answer', () => {
+  const GIFT = 'MAPL-GIFT-0001'
+  type Silent = (table: string, cols: string) => boolean
+  const holds: Silent = (t, cols) => t === 'bookings' && cols.includes('gift_card_id')
+  const ledger: Silent = (t, cols) => t === 'gift_card_redemptions' && cols === 'amount'
+  const status: Silent = (t, cols) => t === 'bookings' && cols === 'status'
+  const twin: Silent = (t, cols) => t === 'bookings' && cols === 'id, paid_at'
+
+  it.each([['what this booking holds', holds], ['what its gift card holds', ledger], ['whether it is paid, just before its payment is made ready', status]] as const)(
+    '%s: nothing is charged and nothing let go, and the next tap finds it all as it was', async (_label, silent) => {
+      db.giftBalanceCents = 1000
+      const first = await (await post(order(2, { giftCode: GIFT }))).json()
+      expect(first).toMatchObject({ clientSecret: expect.any(String), giftAmount: 10 })
+      db.failSelect = silent
+      const res = await post(order(2, { giftCode: GIFT }))
+      const said = await res.json()
+      expect([res.status, said.error, said.giftCode, said.clientSecret]).toEqual([503, PAYMENT_STATE_UNKNOWN, undefined, undefined])
+      expect(bookingRow(first.bookingId)).toMatchObject({ status: 'pending', gift_card_id: 'gc_1', gift_card_amount: 10 })
+      expect([db.released, payable().length, redemption(first.bookingId)?.status]).toEqual([[], 1, 'reserved'])
+      db.failSelect = null
+      const { clientSecret, bookingId, amountDue } = first
+      expect(await (await post(order(2, { giftCode: GIFT }))).json()).toMatchObject({ clientSecret, bookingId, amountDue })
+    })
+
+  it('one blip is asked about once more, and the guest never knows', async () => {
+    db.giftBalanceCents = 1000
+    const first = await (await post(order(2, { giftCode: GIFT }))).json()
+    for (const silent of [holds, ledger, status]) {
+      let left = 1
+      db.failSelect = (t, cols) => silent(t, cols) && left-- > 0
+      expect(await (await post(order(2, { giftCode: GIFT }))).json()).toMatchObject({ clientSecret: first.clientSecret, amountDue: first.amountDue })
+      expect(left).toBeLessThan(1)
+    }
+  })
+
+  it('the gift card is refused and nobody can say whether this trip is paid: the card is not blamed for it', async () => {
+    // `giftCode` makes the page drop the code and ask for the whole price, of a trip that may be paid for already.
+    for (const silent of [status, twin]) {
+      db.failSelect = silent
+      const res = await post(order(2, { giftCode: GIFT }))
+      const said = await res.json()
+      expect([res.status, said.error, said.giftCode]).toEqual([503, PAYMENT_STATE_UNKNOWN, undefined])
+      expect(db.intents.size).toBe(0)
+      // Answered, the card is what is wrong, and says so.
+      db.failSelect = null
+      expect(await (await post(order(2, { giftCode: GIFT }))).json()).toMatchObject({ giftCode: true })
+    }
+  })
+
+  it('the order was ended while the gift card was asked about: the card is not blamed, and the page keeps the code', async () => {
+    db.giftSays = 'ended'
+    const res = await post(order(2, { giftCode: GIFT }))
+    const said = await res.json()
+    expect([res.status, said.giftCode, said.error]).toEqual([503, undefined, 'Could not apply that gift card. Please try again.'])
+    db.giftSays = null
+    db.giftBalanceCents = 1000
+    expect(await (await post(order(2, { giftCode: GIFT }))).json()).toMatchObject({ giftAmount: 10, clientSecret: expect.any(String) })
+  })
+
+  it('it stopped waiting while its payment was made ready, and nobody can say why: never "please start a new one"', async () => {
+    db.giftBalanceCents = 1000
+    db.onCreate = (pi) => { bookingRow(pi.metadata.booking_id).status = 'paid'; db.failSelect = (t, cols) => t === 'bookings' && cols === 'status, stripe_payment_id' }
+    const res = await post(order(2, { giftCode: GIFT }))
+    expect([res.status, (await res.json()).error]).toEqual([503, PAYMENT_STATE_UNKNOWN])
+    // It is paid for: its gift value stays spent, and the payment made ready beside it is dead.
+    expect([db.released, payable().length]).toEqual([[], 0])
+  })
+})
+
+describe('POST /api/transfers/checkout: a gift card and a database that does not answer', () => {
+  const GIFT = 'MAPL-ACDE-FHJK'
+
+  it('while it is being held: nothing is said against the card, so the page keeps the code', async () => {
+    db.giftBalanceCents = 100_000
+    db.giftSays = 'again'
+    const res = await post(order(2, { giftCode: GIFT }))
+    const data = await res.json()
+    expect(res.status).toBe(503)
+    // `giftCode` makes the page drop the code, and the next tap then pays the full price.
+    expect(data.giftCode).toBeUndefined()
+    expect(data.error).toContain('Please try again')
+    expect(db.intents.size).toBe(0)
+  })
+
+  it('while it is paying for the whole trip: it may be paid, so nothing is handed back and nothing else is charged', async () => {
+    db.giftBalanceCents = 100_000
+    db.giftSays = 'unknown'
+    const res = await post(order(2, { giftCode: GIFT }))
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toBe(PAYMENT_STATE_UNKNOWN)
+    // The value was let go here, on a booking that had been paid: a trip for nothing.
+    expect(db.released).toEqual([])
+    expect(db.intents.size).toBe(0)
+    db.giftSays = null
+    expect(await (await post(order(2, { giftCode: GIFT }))).json()).toMatchObject({ fullyCoveredByGift: true })
+  })
+
+  it('settled by another tap meanwhile, it is that booking; ended by one, the value goes back', async () => {
+    db.giftBalanceCents = 100_000
+    db.giftSays = 'already'
+    expect(await (await post(order(2, { giftCode: GIFT }))).json()).toMatchObject({ fullyCoveredByGift: true, alreadyPaid: true })
+    expect(db.released).toEqual([])
+    db.giftSays = 'closed'
+    expect((await post(order(3, { giftCode: GIFT }))).status).toBe(409)
+    expect(db.released).toHaveLength(1)
   })
 })

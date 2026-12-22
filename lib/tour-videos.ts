@@ -373,6 +373,12 @@ async function withUploaders(rows: PublicClipRow[]): Promise<TourVideo[]> {
   }))
 }
 
+/** No clips yet, or none could be read: one and the same list every time. A fresh [] on every render is a new list to
+ *  whatever watches it, so the tour reel rebuilt its feed on every render until the clips arrived, and the two effects
+ *  that keep the reel on screen undid each other for ever at the first swipe: the page crashed to "We hit an unexpected
+ *  error", every time where the clips cannot be read at all (found Dec 21 2026, tests/unit/clip-list-stable.spec.tsx). */
+const NO_VIDEOS: TourVideo[] = []
+
 /**
  * Approved videos for a given experience, public, swipe-through feed.
  * Cached by experience id so revisiting a tour paints instantly.
@@ -399,7 +405,7 @@ export function useExperienceVideos(experienceId: number | null) {
     }
   )
 
-  return { videos: data ?? [], loading, error, refresh }
+  return { videos: data ?? NO_VIDEOS, loading, error, refresh }
 }
 
 /**
@@ -421,7 +427,7 @@ export function useApprovedClips(): { clips: TourVideo[]; loading: boolean; reva
     if (!rows || rows.length === 0) return []
     return withUploaders(rows as PublicClipRow[])
   })
-  return { clips: data ?? [], loading, revalidating, refresh }
+  return { clips: data ?? NO_VIDEOS, loading, revalidating, refresh }
 }
 
 /** "Oct 4", or "Oct 4, 2025" when not this year: when a guest posted a clip. */

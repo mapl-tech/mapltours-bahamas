@@ -5,10 +5,18 @@ import { SITE_IMAGES, SITE_IMAGE_ALT, SITE_IMAGE_POSITION } from '@/lib/images'
 import { DESTINATIONS, INCLUDED_WORDS, MAX_TRANSFER_PASSENGERS, ZONES, isHotelRow } from '@/lib/airport-transfers'
 import { ADMIN_CHARGE_PERCENT, CANCELLATION_WINDOW_HOURS } from '@/lib/refund-pricing'
 import { BRAND, COUNTRY } from '@/lib/region'
+import { toursPickupPhrase } from '@/lib/tour-facts'
+import { HOTEL_ONLY_SENTENCE } from '@/lib/help-faqs'
 import Footer from '@/components/Footer'
 
 /** The tours a guest can book today (a paused tour keeps its page but is not on sale). */
 const TOURS_ON_SALE = singleExperiences.length + packageExperiences.length
+/**
+ * Where the tours pick up, from their own pickup lines (lib/tour-facts): "pickup at your hotel or villa, and for three of
+ * them at Nassau airport or the Nassau Cruise Port too". Every tour starts at a hotel or villa; the ride to the dolphins
+ * never at the airport or the port, so no sentence here says "your ship" of every tour.
+ */
+const TOURS_PICKUP = toursPickupPhrase()
 /** The parts of the island the rides serve, and the hotels on the fare card: counted, never typed. */
 const AREAS_SERVED = new Set(Object.values(ZONES).map((z) => z.area)).size
 const HOTELS = new Set(DESTINATIONS.filter(isHotelRow).map((d) => d.hotelId)).size
@@ -25,8 +33,8 @@ const VALUES = [
     body: "History, food, beaches and wildlife in one small place: the Queen's Staircase and Fort Charlotte, conch at the Fish Fry, the marching flamingos, the pink buildings of Parliament Square, the sand at Cable Beach and Love Beach. Take a tour that covers them, or a driver for half a day and choose for yourself.",
   },
   {
-    title: 'Picked up at your hotel or your ship',
-    body: 'Choose a tour, pick the day and how many of you are going, and your driver picks you up at your hotel or villa in Nassau, on Cable Beach or on Paradise Island, at the airport or at the Nassau Cruise Port, and brings you back. Coming in on a cruise? The day is planned around your all-aboard time.',
+    title: 'Picked up and brought back',
+    body: `Choose a tour, pick the day and how many of you are going, and your driver picks you up in Nassau, on Cable Beach or on Paradise Island and brings you back. Our tours come with ${TOURS_PICKUP}.${HOTEL_ONLY_SENTENCE ? ` ${HOTEL_ONLY_SENTENCE}` : ''} Coming in on a cruise? The day is planned around your all-aboard time.`,
   },
   {
     title: 'No car to rent',
@@ -161,7 +169,7 @@ export default function AboutPage() {
         }}>
           Pick the day you want, and
           {' '}
-          <span style={{ fontStyle: 'italic', color: GOLD_TEXT }}>you are picked up at your hotel or your ship and brought back</span>.
+          <span style={{ fontStyle: 'italic', color: GOLD_TEXT }}>you are picked up at your hotel or villa and brought back</span>.
           {' '}
           Airport rides too, timed to your flight.
         </p>
@@ -175,14 +183,16 @@ export default function AboutPage() {
         padding: '0 6vw clamp(72px, 10vh, 140px)',
       }}>
         <div className="about-split">
-          <div className="about-split-img">
+          {/* A figure, and the place its caption: alone in the page's text, "West Hill Street, Nassau" read as our
+              address. "Photo:" is for whoever reads the words without the picture; the label on the photo says enough. */}
+          <figure className="about-split-img">
             <Image
               src={SITE_IMAGES.aboutStory}
               alt={SITE_IMAGE_ALT.aboutStory}
               fill sizes="(max-width: 768px) 100vw, 45vw"
               style={{ objectFit: 'cover' }}
             />
-            <div style={{
+            <figcaption style={{
               position: 'absolute', left: 20, bottom: 20,
               padding: '7px 12px', borderRadius: 9999,
               background: 'rgba(23,22,20,0.72)',
@@ -192,9 +202,9 @@ export default function AboutPage() {
               fontFamily: 'var(--font-dm-sans)', fontSize: 12,
               fontWeight: 600, letterSpacing: '0.2em', textTransform: 'uppercase',
             }}>
-              {ABOUT_STORY_PLACE}
-            </div>
-          </div>
+              <span className="visually-hidden">Photo: </span>{ABOUT_STORY_PLACE}
+            </figcaption>
+          </figure>
 
           <div className="about-split-copy">
             <p style={{
@@ -216,7 +226,7 @@ export default function AboutPage() {
               Most visitors to Nassau see the airport road, their resort and a few shops on Bay Street. The rest is minutes away: a staircase cut by hand through solid limestone, a fort above the harbor, flamingos that march for their visitors at Ardastra Gardens, the painted stalls of the Fish Fry on Arawak Cay, and the quieter beaches out west.
             </p>
             <p style={{ fontSize: 16, lineHeight: 1.8, color: 'var(--text-secondary)', fontFamily: 'var(--font-dm-sans)', marginBottom: 20 }}>
-              {BRAND} is how you reach it. Choose from {TOURS_ON_SALE} tours, each private for your group with your own driver, picked up at your hotel or your ship and run by a licensed local operator in Nassau. You see the full price for your party before you pay.
+              {BRAND} is how you reach it. Choose from {TOURS_ON_SALE} tours, each private for your group with your own driver and run by a licensed local operator in Nassau, with {TOURS_PICKUP}. You see the full price for your party before you pay.
             </p>
             <p style={{ fontSize: 16, lineHeight: 1.8, color: 'var(--text-secondary)', fontFamily: 'var(--font-dm-sans)' }}>
               We also sell private rides from Nassau airport to hotels, villas and the cruise port, at one fixed fare for {INCLUDED_WORDS} and a little more for each extra guest. The same local partner runs them. Your flight is tracked, your driver waits at arrivals with your name, and their name, vehicle and plate reach you by email before pickup, whether or not you book anything else.
@@ -401,7 +411,7 @@ export default function AboutPage() {
               fontWeight: 500, textTransform: 'uppercase',
               letterSpacing: '0.24em', color: 'rgba(255,255,255,0.55)',
             }}>
-              Sister of MAPL Tours Jamaica and MAPL Tours Dominican Republic
+              Sister of MAPL Tours Jamaica
 </span>
           </div>
         </div>

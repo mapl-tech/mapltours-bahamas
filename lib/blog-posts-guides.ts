@@ -34,6 +34,13 @@ const BESIDE_THE_HOUR = (() => {
   return ' That is about what the hourly taxi costs for up to five of you, and less than it for six or seven.'
 })()
 
+/** The ride to the dolphins (Dolphin Encounters' FAQ and program pages, and Atlantis's Dolphin Cay page, read Dec 20 2026). */
+const DOLPHINS = 204
+says([DOLPHINS], 'Paradise Island Ferry Terminal', 'Dolphin Cay', 'Your dolphin program, booked and paid with Dolphin Encounters or Atlantis')
+const DOLPHIN_FAQ = { label: 'Dolphin Encounters: questions and answers, with where to check in and how long a visit lasts', url: 'https://www.dolphinencounters.com/faq' }
+const DOLPHIN_PROGRAM = { label: 'Dolphin Encounters: the Dolphin Encounter program, and what its ticket leaves out', url: 'https://www.dolphinencounters.com/programs/dolphin-encounter' }
+const DOLPHIN_CAY = { label: 'Atlantis: Dolphin Cay, with the day pass guests from other hotels need', url: 'https://www.atlantisbahamas.com/things-to-do/dolphin-cay' }
+
 const GETTING_AROUND = guide('gettingAround', {
   slug: 'getting-around-nassau',
   title: 'Getting around Nassau: taxis, jitneys, the ferry and your own driver',
@@ -85,6 +92,7 @@ const GETTING_AROUND = guide('gettingAround', {
     { type: 'h2', text: 'When is a driver for half a day worth it?' },
     { type: 'p', text: `When you want to stop more than twice. A taxi hired by the hour may charge ${usd(TAXI.firstHour.upToFive)} for the first hour and ${usd(TAXI.halfHour.upToFive)} for each half hour after it, in a car for up to five: ${usd(BY_HOUR.car)} for ${inWords(HOURS)} hours. In a bigger one the same time comes to ${usd(BY_HOUR.van)}.` },
     { type: 'p', text: `Our ${tourLink(DRIVER)} is ${pickedUpInNassau(DRIVER)}, for ${tourHours(DRIVER)}.${BESIDE_THE_HOUR} You choose the stops and can change your mind on the way, and the waiting time and the bridge toll are in the price. Beaches, Bay Street and a long lunch fit easily. If you would rather have the stops chosen for you, the ${tourLink(201)} covers the old town in ${tourHours(201)}.` },
+    { type: 'p', text: `To the dolphins. Dolphin Encounters' boat for Blue Lagoon Island leaves from the Paradise Island Ferry Terminal, the one building between the two bridges, and its tickets leave out getting there from your hotel. Dolphin Cay is at Atlantis, where guests from other hotels need a day pass. Our ${tourLink(DOLPHINS)} is ${pickedUpInNassau(DOLPHINS)}: your driver takes you to either and is there when you are done. The dolphin program itself is booked and paid with them.` },
     {
       type: 'faq',
       items: [
@@ -106,6 +114,7 @@ const GETTING_AROUND = guide('gettingAround', {
       SOURCE.zoneFares, SOURCE.hourFares, SOURCE.boardAround, SOURCE.jitneyFare,
       { label: 'Bahama Atlas, June 2026: the jitney routes and hours', url: 'https://bahamaatlas.com/guides/jitney-bus-system' },
       SOURCE.airportFaqs, SOURCE.portAround, SOURCE.portSights, SOURCE.bridge, SOURCE.rideApps, SOURCE.canada, SOURCE.uk, MINISTRY_FAQ, SOURCE.atlantis, SOURCE.bahaMar,
+      DOLPHIN_FAQ, DOLPHIN_PROGRAM, DOLPHIN_CAY,
     ),
   ],
 })

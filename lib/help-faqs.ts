@@ -5,9 +5,27 @@
  */
 
 import { TRANSFER_FAQS } from './airport-transfers-content'
-import { experiences } from './experiences'
+import { experiences, singleExperiences } from './experiences'
 import { ADMIN_CHARGE_PERCENT } from './refund-pricing'
 import { BRAND, CONTACT_EMAIL, COUNTRY, GOOGLE_SIGN_IN_CLIENT_ID } from './region'
+import { MAX_TOUR_GUESTS, cruiseLine, hotelOnlyTours, toursExtraGuestUsd, toursPickupPhrase } from './tour-facts'
+
+/**
+ * The tours on sale that start at a hotel or villa only, never at the airport or the cruise port, each named with the
+ * catalogue's own reason (its cruise line, lib/tour-facts cruiseLine): "The Ride to the Dolphins and Back is the
+ * exception: Dolphin Encounters asks cruise guests to book through their ship, so this ride starts at a hotel or villa."
+ * Empty while every tour starts at both, or none does (toursPickupPhrase then says it all). For the sentences that say
+ * where the tours pick up (here, and on /about), so none of them speaks for a tour it is not true of.
+ */
+const hotelOnly = hotelOnlyTours()
+export const HOTEL_ONLY_SENTENCE = hotelOnly.length && hotelOnly.length < singleExperiences.length
+  ? hotelOnly.map((e) => {
+    const why = (cruiseLine(e) ?? '').replace(/^Coming in on a cruise ship\?\s*/i, '').trim()
+    return `The ${e.title} is ${hotelOnly.length === 1 ? 'the' : 'an'} exception: ${why || 'it starts at a hotel or villa only.'}`
+  }).join(' ')
+  : ''
+/** " The Ride to the Dolphins and Back is the exception: ...", or nothing: to follow a sentence in place. */
+const hotelOnlyAfter = HOTEL_ONLY_SENTENCE ? ` ${HOTEL_ONLY_SENTENCE}` : ''
 
 /** "5 or 7": the party sizes one price covers on the tours priced for the group, read from the rate cards. */
 const groupLimits = Array.from(new Set(experiences.filter((e) => e.pricing.mode === 'group').map((e) => e.pricing.tierMax))).sort((a, b) => a - b)
@@ -17,7 +35,8 @@ export const GROUP_PARTY_LIMITS = groupLimits.length > 1
 const everyTourIsForTheGroup = experiences.length > 0 && experiences.every((e) => e.pricing.mode === 'group')
 /** How tours are priced, worked out from the rate cards, so it says only what is still true. */
 export const TOUR_PRICING_SENTENCE = everyTourIsForTheGroup
-  ? `A tour has one price for your whole group, up to ${GROUP_PARTY_LIMITS} guests${groupLimits.length > 1 ? ' depending on the tour' : ''}, and each guest past that adds a little.`
+  // The figure, worked from the price rule checkout charges (lib/tour-facts), never "a little".
+  ? `A tour has one price for your whole group, up to ${GROUP_PARTY_LIMITS} guests${groupLimits.length > 1 ? ' depending on the tour' : ''}${toursExtraGuestUsd() ? `, and each guest past that adds ${toursExtraGuestUsd()}, up to ${MAX_TOUR_GUESTS} in all` : ''}.`
   : GROUP_PARTY_LIMITS
     ? `Some tours are priced for up to ${GROUP_PARTY_LIMITS} guests together, with a per-person rate for a larger party; the rest are priced per person.`
     : 'Every tour is priced per person.'
@@ -96,8 +115,10 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         a: `Each tour lists what to bring on its page. Generally: comfortable shoes, sunscreen, a hat, some water, and a card or cash for entry fees, lunch and crafts. US and Bahamian dollars are worth the same and both are taken everywhere. We confirm your pickup time with you before the day, and anything you are unsure about goes to ${CONTACT_EMAIL}.`,
       },
       {
+        // Where the tours pick up is worked out from their pickup lines (lib/tour-facts), never typed: the ride to the
+        // dolphins starts at a hotel or villa only, so "every tour" stops at what every tour does.
         q: 'Is transportation included?',
-        a: 'Yes. Every tour picks you up and brings you back in a private car or van, just your group and your driver: at your hotel or villa in Nassau, on Cable Beach or on Paradise Island, at Nassau airport, or at the Nassau Cruise Port. Airport rides are private too: just your party, from the airport to your door. Either way the transport is in the price you see, with nothing to arrange on the day.',
+        a: `Yes. Every tour picks you up and brings you back in a private car or van, just your group and your driver. Our tours come with ${toursPickupPhrase()}.${hotelOnlyAfter} Airport rides are private too: just your party, from the airport to your door. Either way the transport is in the price you see, with nothing to arrange on the day.`,
       },
       {
         q: 'Are entry fees and lunch included?',
@@ -105,7 +126,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
       },
       {
         q: 'We are coming on a cruise ship. How does the pickup work?',
-        a: 'Your driver picks you up at the Nassau Cruise Port, on Bay Street in the middle of town, and brings you back there. Put your ship and its all-aboard time in the note at checkout, and your driver plans the day around it. Ships do change their hours in port: if yours does, tell us and we will move your pickup.',
+        a: `Your driver picks you up at the Nassau Cruise Port, on Bay Street in the middle of town, and brings you back there.${hotelOnlyAfter} Put your ship and its all-aboard time in the note at checkout, and your driver plans the day around it. Ships do change their hours in port: if yours does, tell us and we will move your pickup.`,
       },
       {
         q: 'What happens if it rains?',
@@ -113,7 +134,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
       },
       {
         q: 'Are experiences suitable for children?',
-        a: `Yes. Every tour is private, so it goes at your family's pace, and nothing on it is strenuous: the Queen's Staircase is 65 steps, and you can see it from the bottom. Tell us each child's age and weight in the note at checkout and we will confirm the right seat with your driver. When in doubt, email ${CONTACT_EMAIL} with your children's ages and we'll confirm for you.`,
+        a: `Yes. Every tour is private, so it goes at your family's pace, and nothing on it is strenuous: the Queen's Staircase is 65 steps, and you can see it from the bottom. Tell us each child's age and weight in the note at checkout, and we will confirm by email whether your driver can bring the right seat. When in doubt, email ${CONTACT_EMAIL} with your children's ages and we'll confirm for you.`,
       },
     ],
   },

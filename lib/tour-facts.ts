@@ -8,8 +8,8 @@
  * nothing here is typed per tour, and a fact the catalogue does not hold (an age, what to bring) is never said. Pure:
  * no hooks, no rate card, safe in the browser and on the server.
  */
-import { isZonePriced, priceUnitLabel, singleExperiences, slugify, tourPrice, zonePrices, type Experience } from './experiences'
-import { TOUR_ZONE_LABEL } from './tour-zones'
+import { isZonePriced, priceUnitLabel, singleExperiences, slugify, tourPrice, zonePrices, type Experience, type TourPricing } from './experiences'
+import { TOUR_ZONE_LABEL, type TourZone } from './tour-zones'
 import { pauseNotice } from './tour-pause'
 
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
@@ -44,9 +44,89 @@ export function hoursWords(exp: Pick<Experience, 'duration'>): string {
   return m ? `about ${m[1]} ${m[1] === '1' ? 'hour' : 'hours'}` : exp.duration
 }
 
-/** The catalogue's line for cruise guests (every tour has it: they meet guests at the port), or null. */
+/** The catalogue's line for cruise guests (every tour has one), or null. */
 export function cruiseLine(exp: Pick<Experience, 'additionalInfo'>): string | null {
   return (exp.additionalInfo ?? []).find((l) => /cruise ship/i.test(l)) ?? null
+}
+
+/**
+ * Whether the tour picks up at the cruise port, as its pickup line says. Every tour does but the ride to the dolphins,
+ * which starts at a hotel or villa: Dolphin Encounters asks cruise guests to book through their ship.
+ */
+export function picksUpAtPort(exp: Pick<Experience, 'fromHotel'>): boolean {
+  return /\bCruise Port\b/.test(exp.fromHotel ?? '')
+}
+
+/**
+ * Where the tour picks up, in the words the meta description, the offer's structured data and the share card use:
+ * "hotel or cruise port pickup", or "hotel or villa pickup" for one that never starts at the port (the ride to the
+ * dolphins). Decided by the pickup line (picksUpAtPort), never by the catalogue's cruise note: the dolphins' note
+ * speaks of cruise ships to say the port is not a pickup, and once gave its card "hotel or cruise port pickup".
+ */
+export function pickupPhrase(exp: Pick<Experience, 'fromHotel'>): string {
+  return picksUpAtPort(exp) ? 'hotel or cruise port pickup' : 'hotel or villa pickup'
+}
+
+/** Whether the tour picks up at Nassau airport, as its pickup line says: every tour but the ride to the dolphins. */
+export function picksUpAtAirport(exp: Pick<Experience, 'fromHotel'>): boolean {
+  return /\bairport\b/i.test(exp.fromHotel ?? '')
+}
+
+/**
+ * Where the tours on sale pick up, as one phrase for a sentence that speaks of them all ("..., with ${phrase}."). While
+ * every one starts at a hotel or villa, the airport and the cruise port: "pickup at your hotel or villa, Nassau airport
+ * or the Nassau Cruise Port". Else the airport and the port are said only of the tours that start there, by count:
+ * "pickup at your hotel or villa, and for three of them at Nassau airport or the Nassau Cruise Port too". The ride to
+ * the dolphins starts at a hotel or villa only: Dolphin Encounters asks cruise guests to book through their ship.
+ * A tour that started at one of the airport and the port but not the other would need words of its own
+ * (tour-about.spec holds every tour to both or neither).
+ */
+export function toursPickupPhrase(tours: Pick<Experience, 'fromHotel'>[] = singleExperiences, airport = 'Nassau airport'): string {
+  const both = tours.filter((e) => picksUpAtPort(e) && picksUpAtAirport(e)).length
+  const where = `${airport} or the Nassau Cruise Port`
+  if (both === tours.length) return `pickup at your hotel or villa, ${where}`
+  if (both === 0) return 'pickup at your hotel or villa'
+  return `pickup at your hotel or villa, and for ${numberWord(both)} of them at ${where} too`
+}
+
+/** The tours on sale that start at a hotel or villa only (the ride to the dolphins today), for the sentence that says so. */
+export function hotelOnlyTours(tours: Experience[] = singleExperiences): Experience[] {
+  return tours.filter((e) => !picksUpAtPort(e))
+}
+
+/** The most guests a tour books online; a bigger group is priced by email (lib/webmcp-tools BIG_PARTY_TOUR). */
+export const MAX_TOUR_GUESTS = 12
+
+/**
+ * What each guest past the group a tour's price covers adds, worked from the prices checkout charges: "$36", or a
+ * range where rounding makes the step vary ("$35 to $36"). Null for a tour priced by the head, or one that takes no more
+ * than its group. Here rather than in lib/webmcp-tools so a page can say it without bundling the agent tools.
+ */
+export function extraTourGuestUsd(p: TourPricing, zone?: TourZone | null): string | null {
+  if (p.mode !== 'group' || p.tierMax >= MAX_TOUR_GUESTS) return null
+  const steps = Array.from({ length: MAX_TOUR_GUESTS - p.tierMax }, (_, i) => tourPrice(p, p.tierMax + i + 1, zone) - tourPrice(p, p.tierMax + i, zone))
+  const [lo, hi] = [Math.min(...steps), Math.max(...steps)]
+  return lo === hi ? `$${lo}` : `$${lo} to $${hi}`
+}
+
+/**
+ * What a guest past the group adds across every group-priced tour on sale, as one range ("$35 to $36"), for a sentence
+ * that speaks of all tours at once (/help). Null when no tour takes more than its group.
+ */
+export function toursExtraGuestUsd(tours: Pick<Experience, 'pricing'>[] = singleExperiences): string | null {
+  const steps = tours.flatMap(({ pricing: p }) => (p.mode !== 'group' || p.tierMax >= MAX_TOUR_GUESTS ? [] : Array.from(
+    { length: MAX_TOUR_GUESTS - p.tierMax },
+    (_, i) => tourPrice(p, p.tierMax + i + 1) - tourPrice(p, p.tierMax + i),
+  )))
+  if (!steps.length) return null
+  const [lo, hi] = [Math.min(...steps), Math.max(...steps)]
+  return lo === hi ? `$${lo}` : `$${lo} to $${hi}`
+}
+
+/** The sentence a tour's page and summaries say after its price: "Each guest after 5 adds $36, up to 12 in all; a bigger group is priced by email." */
+export function extraTourGuestSentence(exp: Pick<Experience, 'pricing'>, zone?: TourZone | null): string | null {
+  const usd = extraTourGuestUsd(exp.pricing, zone)
+  return usd ? `Each guest after ${exp.pricing.tierMax} adds ${usd}, up to ${MAX_TOUR_GUESTS} in all; a bigger group is priced by email.` : null
 }
 
 /**
@@ -126,7 +206,7 @@ export function tourFaqs(exp: Experience): TourFaq[] {
   })
   out.push({
     q: `How long is ${name}, from hotel to hotel?`,
-    a: `${hoursWords(exp).replace(/^./, (c) => c.toUpperCase())}, from pickup at your hotel or the cruise port to drop-off.`,
+    a: `${hoursWords(exp).replace(/^./, (c) => c.toUpperCase())}, from pickup at your hotel${picksUpAtPort(exp) ? ' or the cruise port' : ''} to drop-off.`,
   })
   if (exp.ages) {
     out.push({
@@ -137,7 +217,7 @@ export function tourFaqs(exp: Experience): TourFaq[] {
   if (cruise) {
     out.push({
       q: `Can cruise guests book ${name} from the Nassau Cruise Port?`,
-      a: `Yes. ${cruise.replace(/^Coming in on a cruise ship\?\s*/i, '')}`,
+      a: `${picksUpAtPort(exp) ? 'Yes' : 'No'}. ${cruise.replace(/^Coming in on a cruise ship\?\s*/i, '')}`,
     })
   }
   if (exp.bring?.length) {
@@ -178,10 +258,11 @@ export function tourMetaDescription(exp: Experience, all: Pick<Experience, 'id' 
   if (paused) return paused
   const lead = exp.seoLead ?? exp.description
   const price = `${tourPriceFacts(exp).short}.`
+  const pickup = pickupPhrase(exp)
   const forms = [
-    `${lead} Private for your group, ${hoursWords(exp)} with hotel or cruise port pickup. ${price}`,
-    `${lead} Private, ${hoursWords(exp)}, with hotel or cruise port pickup. ${price}`,
-    `${lead} Private, with hotel or port pickup. ${price}`,
+    `${lead} Private for your group, ${hoursWords(exp)} with ${pickup}. ${price}`,
+    `${lead} Private, ${hoursWords(exp)}, with ${pickup}. ${price}`,
+    `${lead} Private, with ${picksUpAtPort(exp) ? 'hotel or port pickup' : pickup}. ${price}`,
   ]
   return forms.find((f) => f.length <= 160) ?? forms[forms.length - 1]
 }
@@ -202,13 +283,16 @@ export const tourPath = (exp: Pick<Experience, 'title'>) => `/experience/${slugi
 
 /**
  * The journal's guide to a tour's kind, by the tour's own tags, first match first: the flamingos and the Fish Fry, then
- * the sights, then getting around for a driver by the hour; the guide to a day from a cruise ship for anything else.
+ * the sights, then getting around for a driver by the hour or a ride to the dolphins; the guide to a day from a cruise
+ * ship for anything else.
  * tests/unit/tour-about.spec.tsx holds every slug to a post.
  */
 export const TOUR_GUIDE_BY_TAG: ReadonlyArray<{ tag: string; slug: string }> = [
   { tag: 'Flamingos', slug: 'nassau-fish-fry-and-flamingos' },
   { tag: 'City Tour', slug: 'things-to-see-in-nassau' },
   { tag: 'Private Driver', slug: 'getting-around-nassau' },
+  // The ride to the dolphins is a ride: the guide to getting around, not the cruise day it cannot be booked from.
+  { tag: 'Dolphins', slug: 'getting-around-nassau' },
 ]
 export const SHORE_GUIDE = 'one-day-in-nassau-from-a-cruise-ship'
 

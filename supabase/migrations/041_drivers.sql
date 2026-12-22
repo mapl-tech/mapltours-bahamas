@@ -34,7 +34,7 @@ create table if not exists public.drivers (
 
 comment on table public.drivers is
   'Saved drivers for the dispatch console and the driver-update email (lib/drivers.ts). Service role only.';
-comment on column public.drivers.whatsapp is 'The number guests are told to message, with its country code, e.g. +1 809 555 0123.';
+comment on column public.drivers.whatsapp is 'The number guests are told to message, with its country code, e.g. +1 242 555 0123.';
 comment on column public.drivers.vehicle is 'Make and model as guests should read it, e.g. Toyota Hiace.';
 comment on column public.drivers.colour is 'Lower case, e.g. silver. The booking stores "<vehicle>, <colour>".';
 comment on column public.drivers.email is 'Optional. When set, the driver gets a blind copy of a driver-update email.';

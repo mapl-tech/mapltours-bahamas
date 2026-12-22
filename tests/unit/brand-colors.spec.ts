@@ -119,8 +119,9 @@ describe("the site wears the logo's colours", () => {
       ['--gold-text', 'var(--accent-text)'], ['--gold-warm', 'var(--accent-on-dark)'], ['--gold-dim', 'var(--accent-wash)'],
     ]) expect(TOKENS[role], role).toBe(value)
     expect(css).toMatch(/\*:focus-visible \{\s*outline: 2px solid var\(--focus-ring\) !important;/)
-    // On the dark sections the ring is the light accent, which reads better there.
-    expect(css).toMatch(/\.footer :focus-visible,\s*\[style\*="--bg-dark"\] :focus-visible,\s*\.fare-section :focus-visible \{\s*outline-color: var\(--gold-warm\) !important;/)
+    // On the dark sections the ring is the light accent, which reads better there. A Taste of Nassau draws its dark ground
+    // in the stylesheet, not in a style attribute, so it is named.
+    expect(css).toMatch(/\.footer :focus-visible,\s*\[style\*="--bg-dark"\] :focus-visible,\s*\.fare-section :focus-visible,\s*\.taste :focus-visible \{\s*outline-color: var\(--gold-warm\) !important;/)
   })
 
   test('the emails and the share cards print the same colours', () => {

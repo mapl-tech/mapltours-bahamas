@@ -175,7 +175,8 @@ function rideAnswer(question: string): string {
 
 /** What the driver charges for a bag past the ones the fare includes, as the rides page gives it: "$2", "$1.75". */
 export const BAGS = (() => {
-  const m = /A suitcase and a carry-on each are included\. Your driver charges \$([\d.]+) for each extra piece and \$([\d.]+) for a golf bag/.exec(rideAnswer('How much luggage can we bring?'))
+  // From the rides page's own answer, so a guide never says other than it does.
+  const m = /Two carry-on pieces per guest are included\. Each piece beyond that is \$([\d.]+), and a golf bag \$([\d.]+)/.exec(rideAnswer('How much luggage can we bring?'))
   if (!m) throw new Error('The guides say what extra bags cost with us, and the rides page\'s luggage answer has changed: rewrite BAGS and the passages that read it')
   return { extra: `$${m[1]}`, golf: `$${m[2]}` }
 })()

@@ -9,9 +9,12 @@ import { DELETE, GET, HEAD, OPTIONS, POST } from '@/app/mcp/route'
 import { generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { getTransferPrice } from '@/lib/airport-transfers'
+import { extraGuestWords, getTransferPrice } from '@/lib/airport-transfers'
 import { parseHandoff } from '@/lib/agent/booking-link'
 import { CONNECTOR_VERSION } from '@/lib/agent/connector'
+import { experiences } from '@/lib/experiences'
+import { cruiseLine, hotelOnlyTours } from '@/lib/tour-facts'
+import { toursExtraGuestUsd } from '@/lib/webmcp-tools'
 import { REGISTRY_PUBLIC_KEY, registryProof } from '@/lib/agent/registry-key'
 import { GET as WELL_KNOWN } from '@/app/.well-known/mcp.json/route'
 import { GET as REGISTRY_AUTH } from '@/app/.well-known/mcp-registry-auth/route'
@@ -321,11 +324,49 @@ describe('who the server says it is', () => {
     expect(serverJson.description.length).toBeLessThanOrEqual(100)
   })
 
-  test('the instructions name the party price and pass on the tools\' notes', async () => {
+  test('the instructions name the party price, for each trip, and pass on the tools\' notes', async () => {
     const text = String((await init()).instructions)
-    expect(text).toContain("A ride's fare covers 1 or 2 guests; each extra guest, up to 7 in all, adds a little, and 8 or more are quoted by email at contact@mapltoursbahamas.com. A tour has one price for its group.")
+    // What one more guest adds, from the prices checkout charges: a ride's for each trip, never a bare range.
+    expect(toursExtraGuestUsd()).toBe('$35 to $36')
+    expect(text).toContain(`A ride's fare covers 1 or 2 guests; each extra guest, up to 7 in all, adds ${extraGuestWords('one_way')} one way or ${extraGuestWords('round_trip')} to a round trip, and 8 or more are quoted by email at contact@mapltoursbahamas.com. A tour has one price for its group, and each guest after that adds ${toursExtraGuestUsd()}, up to 12 in all.`)
+    expect(text).not.toMatch(/adds a little/)
     expect(text).toContain('pass on any note or hint a tool returns')
     expect(text).not.toMatch(/[–—]/)
+  })
+
+  test('the instructions say where the tours pick up, and that the ride to the dolphins starts at a hotel or villa only, in its own words', async () => {
+    const text = String((await init()).instructions)
+    const dolphins = experiences.find((e) => e.id === 204)!
+    expect(hotelOnlyTours().map((e) => e.id)).toEqual([204])
+    expect(text).toContain("and private tours there with pickup at the traveler's hotel or villa, and for three of them at Nassau airport or the Nassau Cruise Port too.")
+    expect(text).toContain(`The ${dolphins.title} is the exception: ${cruiseLine(dolphins)!.replace(/^Coming in on a cruise ship\?\s*/, '')}`)
+    expect(text).not.toMatch(/hotel or villa, Nassau airport or the Nassau Cruise Port/)
+  })
+
+  test('the ride to the dolphins is never listed, priced or linked from the cruise port or the airport; from a hotel it is', async () => {
+    const client = await connect('chatgpt', 'modern')
+    const DOLPHINS = 'ride-to-the-dolphins-and-back'
+    const { tools } = await client.listTools()
+    const list = tools.find((t) => t.name === 'list_tours')!
+    expect(list.description!.length).toBeLessThanOrEqual(500)
+    expect(list.description).toContain('Pickup at a hotel or villa, and for three of them at Nassau airport or the Nassau Cruise Port too: each row says its pickup.')
+    for (const area of ['cruise port', 'Nassau Cruise Port', 'Prince George Wharf', 'Nassau airport', 'NAS']) {
+      const r = struct(await client.callTool({ name: 'list_tours', arguments: { area } }))
+      expect((r.tours as Array<{ slug: string }>).map((x) => x.slug), area).not.toContain(DOLPHINS)
+      expect(r.count, area).toBe(3)
+      expect(String(r.note), area).toMatch(/^Ride to the Dolphins and Back starts at a hotel or villa only, not at /)
+    }
+    const port = await client.callTool({ name: 'start_tour_booking', arguments: { tour: DOLPHINS, guests: 2, date: '2027-03-07', pickup_hotel: 'Nassau Cruise Port' } })
+    expect(port.isError).toBe(true)
+    expect(JSON.stringify(port.content)).toContain('not at the Nassau Cruise Port (Prince George Wharf): Dolphin Encounters asks cruise guests to book through their ship.')
+    expect(JSON.stringify(port.content)).not.toContain('bookingUrl')
+    const quoted = struct(await client.callTool({ name: 'get_tour', arguments: { tour: DOLPHINS, guests: 2, pickup_hotel: 'Nassau Cruise Port' } }))
+    expect(quoted.bookableFromPickup).toBe(false)
+    expect(String(quoted.note)).toContain('starts at a hotel or villa only')
+    expect((quoted.priceForParty as Record<string, unknown>).priceUsd).toBeUndefined()
+    const hotel = struct(await client.callTool({ name: 'start_tour_booking', arguments: { tour: DOLPHINS, guests: 2, date: '2027-03-07', pickup_hotel: 'The Cove at Atlantis' } }))
+    expect(hotel.status).toBe('booking_link_ready')
+    await client.close()
   })
 
   test('a party of 12 is answered by the tool, not "must be <= 7"', async () => {

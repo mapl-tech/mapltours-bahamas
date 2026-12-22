@@ -14,10 +14,12 @@ import { TRANSFER_FAQS } from './airport-transfers-content'
 import { BLOG_POSTS } from './blog'
 import { AIRPORT_TIME_MIN, leadHoursText } from './booking-window'
 import { experiences, getSlug, isZonePriced, placeLabel, priceUnitLabel, tourPrice, zonesSold, type Experience } from './experiences'
+import { picksUpAtPort, priceRuleLines } from './tour-facts'
 import { isTourPaused, pauseNotice, pausedLine } from './tour-pause'
-import { TRANSFER_AREAS, areaName, areaPath, areaZone, inArea, isOtherRow, type TransferArea } from './transfer-areas'
+import { TRANSFER_AREAS, areaName, areaPath, areaZone, isOtherRow, type TransferArea } from './transfer-areas'
 import { HOME_CITY, brandProfiles } from './region'
-import { MAX_TOUR_GUESTS, extraTourGuestUsd } from './webmcp-tools'
+import { OTHER_PLACE_LABEL } from '@/components/checkout/one-page/pickup-places'
+import { MAX_TOUR_GUESTS, NOT_SOLD_PLACES, NO_AIRPORT_RIDE, extraTourGuestUsd, hotelOnlySentences, toursExtraGuestUsd, toursPickupWords } from './webmcp-tools'
 
 /**
  * Hotels on the card whose names are out of date: nothing written for assistants names one, so no assistant recommends
@@ -155,16 +157,24 @@ export function areaLines(origin: string): string {
 }
 
 /**
+ * What a guest picks for a hotel or villa that is not on the list: "Other hotel or villa", as checkout's pickup list
+ * says it (components/checkout/one-page/pickup-places), and as the card names each area's row ("Other hotel or villa,
+ * Paradise Island", the name checkout shows for a ride booked on it).
+ */
+export const OTHER_ROW_LABEL = OTHER_PLACE_LABEL
+
+/**
  * Every place on the card in one area, one line each, linked to its booking page (out-of-date names aside), then the
- * area's "Other hotel or villa". While an area has one fare (today), the fares are the table's and each line is only
- * the place; should two hotels in an area ever differ, each carries its own. For llms-full.txt.
+ * area's "Other hotel or villa", by the card's own name for it. While an area has one fare (today), the fares are the
+ * table's and each line is only the place; should two hotels in an area ever differ, each carries its own. For
+ * llms-full.txt.
  */
 export function areaHotelRows(area: Pick<TransferArea, 'slug'>, origin: string): string {
   const ownFares = !onePricePerArea()
   const rows = areaRows(area).filter((d) => isOtherRow(d) || !d.hotelId || !OUT_OF_DATE_HOTEL_IDS.has(d.hotelId))
     .sort((a, b) => Number(isOtherRow(a)) - Number(isOtherRow(b)) || a.name.localeCompare(b.name, 'en'))
   return rows.map((d) => {
-    const name = isOtherRow(d) ? `Any other hotel or villa ${inArea(area)}` : d.name
+    const name = d.name
     // A hotel listed as closed says so until that date is behind us (reopensAhead), as every other surface does.
     const closed = reopensAhead(d.reopens)
     const fare = ownFares ? `: ${usd(price(d.id, 'one_way', INCLUDED_PASSENGERS))} one way or ${usd(price(d.id, 'round_trip', INCLUDED_PASSENGERS))} round trip` : ''
@@ -198,22 +208,81 @@ export const minGuestsWords = (e: Pick<Experience, 'minGuests'>) => (e.minGuests
 /** "About 2 hrs, pickup to drop-off" or "A full day, pickup to drop-off": every duration runs from one to the other. */
 export const tourHours = (e: Pick<Experience, 'duration'>) => (e.duration === 'Full day' ? 'A full day, pickup to drop-off' : `About ${e.duration}, pickup to drop-off`)
 
-/** The pickup sentence every tour on sale shares, or null when they differ (then each tour's line carries its own). */
+/** A catalogue list in one sentence, its own words kept: "Food and drinks; A tip for your driver". */
+const listOf = (xs?: string[]) => (xs?.length ? xs.join('; ') : '')
+
+/**
+ * " Not included: Your dolphin program, booked and paid with Dolphin Encounters or Atlantis; ...": what the tour's price
+ * leaves out, in the catalogue's words, so no line reads as more than it sells (a ride to the dolphins is not the dolphin
+ * program). Nothing for a tour whose catalogue names nothing.
+ */
+export const notIncludedWords = (e: Pick<Experience, 'notIncluded'>) => (e.notIncluded?.length ? ` Not included: ${listOf(e.notIncluded)}.` : '')
+
+/** The pickup sentence most tours on sale share, or null when no two share one (then each tour's line carries its own). */
 export function sharedPickup(): string | null {
-  const all = new Set(onSaleTours().map((e) => e.fromHotel ?? ''))
-  return all.size === 1 ? Array.from(all)[0] || null : null
+  // The pickup most tours share, said once above the list, with the tours it is not for (sharedPickupFacts); a tour with
+  // its own (the ride to the dolphins starts at a hotel or villa only) says it on its line.
+  const counts = new Map<string, number>()
+  for (const e of onSaleTours()) if (e.fromHotel) counts.set(e.fromHotel, (counts.get(e.fromHotel) ?? 0) + 1)
+  const [top, n] = Array.from(counts).sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
+  return n > 1 || (n === 1 && counts.size === 1) ? top : null
+}
+
+/**
+ * The shared pickup line as llms.txt says it once, above the tours, with the tours it is not for named first, so it
+ * never reads as every tour's: "For every tour but the Ride to the Dolphins and Back: Pickup at hotels and villas in
+ * Nassau, ..., at Nassau airport (NAS), and at the Nassau Cruise Port." Null when no two tours share a line.
+ */
+export function sharedPickupFacts(tours: Experience[] = onSaleTours()): string | null {
+  const shared = sharedPickup()
+  if (!shared) return null
+  const own = tours.filter((e) => e.fromHotel !== shared)
+  return own.length ? `For every tour but ${listAnd(own.map((e) => `the ${e.title}`))}: ${shared}` : shared
 }
 
 /**
  * One tour, one line: the price, what it covers and what each guest past that adds, who it runs for, how long, what it
- * is, the ages where it names them. Where it goes is in its title, and the pickup it shares with every tour is said
- * once above the list.
+ * is, the ages where it names them, and what its price does not include. Where it goes is in its title; the pickup most
+ * tours share is said once above the list (sharedPickupFacts), and a tour with its own (the ride to the dolphins starts
+ * at a hotel or villa only) says it here.
  */
 export function tourLine(e: Experience, origin: string): string {
   const shared = sharedPickup()
   const pickup = e.fromHotel && e.fromHotel !== shared ? ` ${e.fromHotel}` : ''
   const ages = e.ages ? ` Ages ${e.ages}.` : ''
-  return `- [${e.title}](${tourUrl(e, origin)}): ${tourPriceWords(e)}${tourExtraWords(e)}${minGuestsWords(e)}. ${tourHours(e)}. ${e.description}${pickup}${ages}`
+  return `- [${e.title}](${tourUrl(e, origin)}): ${tourPriceWords(e)}${tourExtraWords(e)}${minGuestsWords(e)}. ${tourHours(e)}. ${e.description}${pickup}${ages}${notIncludedWords(e)}`
+}
+
+/**
+ * The tours on sale in a sentence, for the files' facts: what one price covers and what each guest past it adds (one
+ * figure while every tour agrees, toursExtraGuestUsd), the largest party booked online, and where they pick up, each
+ * that starts at a hotel or villa only said with its own catalogue reason (toursPickupWords, hotelOnlySentences). Built
+ * from the tours, so it stays true whatever is on sale.
+ */
+export function toursFacts(tours: Experience[] = onSaleTours()): { price: string; pickup: string; cruise: string | null } {
+  const extra = toursExtraGuestUsd(tours)
+  const group = tours.every((e) => e.pricing.mode === 'group')
+  const price = group
+    ? `One price covers the group, ${extra ? `and each guest after that adds ${extra}` : 'and each tour\'s line below says what each guest after that adds'}, up to ${MAX_TOUR_GUESTS} in all; a bigger group is priced by email.`
+    : `Each tour's line below says what its price covers, up to ${MAX_TOUR_GUESTS} guests in all; a bigger group is priced by email.`
+  const words = toursPickupWords(tours)
+  const pickup = `${words.charAt(0).toUpperCase()}${words.slice(1)}.`
+  // Said only while some tour picks up at the port; the hotel-only ones are named, each with its catalogue reason.
+  const cruise = tours.some(picksUpAtPort)
+    ? [
+        'On a cruise, your driver picks you up at the port and brings you back there: put the ship and its all-aboard time in the note at checkout, and the time is planned around it.',
+        ...hotelOnlySentences(tours),
+      ].join(' ')
+    : null
+  return { price, pickup, cruise }
+}
+
+/**
+ * What is not sold online beyond paused tours, as each file's list says it: a place no tour goes to (Lucaya National
+ * Park, lib/webmcp-tools NOT_SOLD_PLACES) and a ride that does not touch the airport (NO_AIRPORT_RIDE).
+ */
+export function notSoldExtras(email: string): string[] {
+  return [...NOT_SOLD_PLACES.map((p) => p.line), `${NO_AIRPORT_RIDE} Email ${email} to ask.`]
 }
 
 /** A tour's own page. */
@@ -238,8 +307,12 @@ export function tourTotals(e: Experience, upTo = MAX_TOUR_GUESTS): string {
 
 /** One tour in full, for llms-full.txt: everything its page says that a booking turns on. */
 export function tourBlock(e: Experience, origin: string): string {
-  const list = (xs?: string[]) => (xs?.length ? xs.join('; ') : '')
+  const list = listOf
   const totals = tourTotals(e)
+  // The catalogue's own line on what one price covers ("Each guest after that adds a little") goes: the price line
+  // says it in dollars. Every other note stays, the one for cruise guests among them.
+  const rule = priceRuleLines(e)
+  const goodToKnow = (e.additionalInfo ?? []).filter((l) => !rule.includes(l))
   const lines = [
     `### [${e.title}](${tourUrl(e, origin)})`,
     '',
@@ -253,7 +326,7 @@ export function tourBlock(e: Experience, origin: string): string {
     e.fitness ? `- Fitness: ${e.fitness}` : '',
     e.bring?.length ? `- Bring: ${list(e.bring)}.` : '',
     e.fromHotel ? `- Pickup: ${e.fromHotel.replace(/^Pickup (?=at )/, '')}` : '',
-    e.additionalInfo?.length ? `- Good to know: ${e.additionalInfo.join(' ')}` : '',
+    goodToKnow.length ? `- Good to know: ${goodToKnow.join(' ')}` : '',
   ]
   return lines.filter((l, i) => l !== '' || i === 1).join('\n')
 }

@@ -2,6 +2,7 @@ import { pageMetadata } from '@/lib/page-metadata'
 import EditorialPage, { Section, ValueCard } from '@/components/EditorialPage'
 import { ADMIN_CHARGE_PERCENT, CANCELLATION_WINDOW_HOURS } from '@/lib/refund-pricing'
 import { BRAND, CONTACT_EMAIL } from '@/lib/region'
+import { toursPickupPhrase } from '@/lib/tour-facts'
 
 export const metadata = pageMetadata({
   title: 'Safety',
@@ -13,7 +14,7 @@ export default function SafetyPage() {
   return (
     <EditorialPage slug="safety" label="Your Safety" title="Safety at MAPL&nbsp;Tours&nbsp;Bahamas">
       <Section title="Who looks after you">
-        <p>Every airport ride we sell is private: your party, your driver, your vehicle. Nobody is pooled, nobody waits at a meeting point, and the person driving you is the person named in your email. Every tour is private too, picks you up at your hotel or the cruise port, and is run by the same licensed local operator in Nassau. Here is what that means in practice, and what we ask of you.</p>
+        <p>Every airport ride we sell is private: your party, your driver, your vehicle. Nobody is pooled, nobody waits at a meeting point, and the person driving you is the person named in your email. Our tours are just as private and run by the same licensed local operator in Nassau, with {toursPickupPhrase()}. Here is what that means in practice, and what we ask of you.</p>
       </Section>
 
       <Section title="How We Keep You Safe">

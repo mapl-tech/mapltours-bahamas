@@ -1,6 +1,6 @@
 import { MetadataRoute } from 'next'
 import { experiences, slugify } from '@/lib/experiences'
-import { BLOG_POSTS } from '@/lib/blog'
+import { BLOG_POSTS, postInstantIso } from '@/lib/blog'
 import { DESTINATIONS } from '@/lib/airport-transfers'
 import { SITE_ORIGIN } from '@/lib/region'
 import { TRANSFER_AREAS, areaPath } from '@/lib/transfer-areas'
@@ -20,7 +20,8 @@ import { isIndexedRidePage } from '@/lib/ride-pages'
  */
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = SITE_ORIGIN
-  const postDate = (p: (typeof BLOG_POSTS)[number]) => new Date(p.updatedAt ?? p.publishedAt)
+  // The start of the post's day in Nassau, not UTC midnight (the evening before there): lib/blog postInstantIso.
+  const postDate = (p: (typeof BLOG_POSTS)[number]) => new Date(postInstantIso(p.updatedAt ?? p.publishedAt))
   const newestPost = BLOG_POSTS.length ? new Date(Math.max(...BLOG_POSTS.map((p) => postDate(p).getTime()))) : undefined
 
   const staticPages = [

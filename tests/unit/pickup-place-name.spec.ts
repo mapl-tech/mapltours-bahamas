@@ -38,9 +38,15 @@ describe('pickupPlaceName', () => {
   test('the airport and the cruise port by their everyday names', () => {
     const airport = PICKUP_PLACES.find((p) => p.kind === 'airport')!.name
     const port = PICKUP_PLACES.find((p) => p.kind === 'cruise')!.name
-    for (const typed of ['Lynden Pindling', 'Nassau airport', 'NAS airport', 'the airport', 'airport']) expect(pickupPlaceName(typed), typed).toBe(airport)
+    for (const typed of ['Lynden Pindling', 'Nassau airport', 'NAS airport', 'the airport', 'airport', 'LPIA', 'LPIA airport']) expect(pickupPlaceName(typed), typed).toBe(airport)
     // One port in Nassau, so "the port" is it, and never the airport that holds the same letters.
     for (const typed of ['cruise port', 'Nassau cruise port', 'Prince George Wharf', 'port', 'the port']) expect(pickupPlaceName(typed), typed).toBe(port)
+    // What a cruise guest types as their "hotel" when the list offers no port: the ship, its terminal, its dock.
+    for (const typed of ['cruise terminal', 'the cruise ship terminal', 'our cruise ship', 'Carnival cruise ship', 'cruise dock', 'our ship', 'the ship']) expect(pickupPlaceName(typed), typed).toBe(port)
+  })
+
+  test('a terminal or a dock that is not the cruise port stays as typed', () => {
+    for (const typed of ['ferry terminal', 'Paradise Island ferry terminal', 'Potter\'s Cay dock', 'a ship in Freeport', 'Shipwreck villa']) expect(pickupPlaceName(typed), typed).toBe(typed)
   })
 
   test('words that are not one place stay as typed', () => {

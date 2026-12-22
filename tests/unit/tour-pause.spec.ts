@@ -192,9 +192,11 @@ describe('agents are told, never handed it', () => {
   forEachPaused('llms.txt and llms-full.txt never list or link it for sale, and say why it is not sold', async (exp) => {
     for (const body of [await (llms() as Response).text(), await (llmsFull() as Response).text()]) {
       expect(body).not.toContain(`/experience/${getSlug(exp)}`)
-      // Named once, under "Not sold online", with its reason and the tour on sale instead.
-      const notSold = body.slice(body.indexOf('## Not sold online'))
-      expect(body.indexOf('## Not sold online')).toBeGreaterThan(-1)
+      // Named once, under "Not sold online" (a bold label in llms.txt, whose H2s are lists of links; a heading in
+      // llms-full.txt), with its reason and the tour on sale instead.
+      const at = Math.max(body.indexOf('## Not sold online'), body.indexOf('**Not sold online**'))
+      const notSold = body.slice(at)
+      expect(at).toBeGreaterThan(-1)
       expect(body.split(exp.title).length - 1).toBe(1)
       expect(notSold).toContain(exp.title)
       expect(notSold).toContain(pauseNotice(exp.id)!.reason)
@@ -265,8 +267,16 @@ describe('a pause reaches the words written by hand', () => {
     await expect(import('@/lib/blog')).rejects.toThrow(new RegExp(`tour ${id}, which is paused`))
   })
 
-  test.each([201, 202, 203])('nor will the structured data that features tour %i', async (id) => {
+  // The business's catalog offers every tour on sale (Dec 20 2026; before, three featured ones, and a pause stopped the
+  // build): a paused tour simply leaves it, and the rest, and the airport transfers, stay.
+  test.each([201, 202, 203, 204])('the business\'s structured data leaves tour %i out of its catalog while it is paused', async (id) => {
     pausing(id)
-    await expect(import('@/lib/organization-ld')).rejects.toThrow(new RegExp(`tour ${id}, which is paused`))
+    const { organizationJsonLd } = await import('@/lib/organization-ld')
+    const { experiences, slugify } = await import('@/lib/experiences')
+    const urls = organizationJsonLd('').hasOfferCatalog.itemListElement.map((o) => o.url)
+    const paused = experiences.find((e) => e.id === id)!
+    expect(urls.some((u) => u.endsWith(`/experience/${slugify(paused.title)}`))).toBe(false)
+    expect(urls.filter((u) => u.includes('/experience/'))).toHaveLength(experiences.filter((e) => e.kind === 'single').length - 1)
+    expect(urls[urls.length - 1]).toMatch(/\/transfers$/)
   })
 })

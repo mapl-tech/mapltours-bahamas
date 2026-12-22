@@ -1,8 +1,7 @@
 /**
  * What makes this site MAPL Tours Bahamas, in one place.
  *
- * Built from the code of its sister site, MAPL Tours Dominican Republic (mapltoursdr.com at 83a3fd8, Dec 20 2026),
- * which came from MAPL Tours Jamaica's. Anything that names the country, the brand, the domain or an account reads
+ * Built on Dec 20 2026 from the code of the family's sister sites (CLAUDE.md, "Where this came from"). Anything that names the country, the brand, the domain or an account reads
  * it from here, never a typed value (tests/unit/region.spec.ts).
  *
  * The clock is not here. Nassau changes its clocks twice a year, so no number on this site can be "the offset":
@@ -21,7 +20,7 @@ export const COUNTRY_CODE = 'BS'
 export const HOME_CITY = 'Nassau'
 /**
  * The site's address. A stand-in until the owner registers a domain for this brand (GO-LIVE.md, step 1; the deploy
- * guard refuses to publish before it is confirmed, lib/partner-status.json `domain`): the Dominican site ran for a
+ * guard refuses to publish before it is confirmed, lib/partner-status.json `domain`): a sister site ran for a
  * week on a domain nobody had bought, and every sign-in and every email address pointed at nothing.
  */
 export const SITE_HOST = 'mapltoursbahamas.com'
@@ -48,7 +47,7 @@ export const OWN_ACCOUNT_IDS: readonly string[] = []
  * platform's icon all the same, as on the sister site (owner, Dec 12 2026: "put the social media icons up even if we
  * dont have links yet, just make them link to the social media platforms"): an account linked here replaces its
  * platform's home page (components/Socials). Only an account here is the brand's own, so nothing else (structured
- * data, llms.txt) may treat a platform's home page as one. Never MAPL Tours Jamaica's or Dominican Republic's.
+ * data, llms.txt) may treat a platform's home page as one. Never a sister site's.
  */
 export const SOCIAL_LINKS: { instagram: string | null; tiktok: string | null; facebook: string | null; youtube: string | null } = {
   instagram: null,

@@ -3,6 +3,8 @@ import type { ReactElement } from 'react'
 import { render } from '@react-email/render'
 import BookingCancelled from '../../emails/BookingCancelled'
 import { sendCancellationEmails, cancellationSubject } from '../../lib/email/cancellation'
+import { refundShares } from '../../lib/refund-finish'
+import { refundSplit } from '../../lib/refund-split'
 
 /**
  * Where a refund went, told truthfully in the traveler's cancellation email
@@ -267,6 +269,64 @@ describe('a Dashboard refund of a booking a gift card part-funded', () => {
     expect(t).toMatch(/Administration charge\s+.{0,3}\$20\.00/)
     expect(t).not.toMatch(/Administration charge \(\d+%\)/)
     expect(t).toMatch(/Refunded to your card\s+\$80\.00/)
+  })
+})
+
+/**
+ * The guest had asked to cancel and been quoted, and the office refunded them in the Dashboard. The email went by the
+ * quote: "$162.00 refund" in the subject, above a receipt for the $180.00 Stripe had really sent; and with a gift card
+ * in it, the total left the gift card's part out and called it a charge (Dec 21 2026).
+ */
+describe('a Dashboard refund of a trip the guest had asked to cancel', () => {
+  beforeEach(() => { state.emails = [] })
+  const row = (over: Record<string, unknown>) => ({
+    id: 'dadb0a4d-1111-4222-8333-444444444444', email: 'andre@example.com', first_name: 'Andre', last_name: 'Brown', phone: null, currency: 'usd', booking_type: 'tour', total_paid: 180,
+    gift_card_amount: null, admin_charge: null, cancellation_email_sent_at: null, ops_cancellation_email_sent_at: null, booking_items: [], ...over,
+  })
+  const told = async (over: Record<string, unknown>) => {
+    state.row = row(over)
+    await sendCancellationEmails(state.row.id as string, { source: 'dashboard' })
+    const guest = state.emails.find((e) => e.to === 'andre@example.com')!
+    const office = state.emails.find((e) => e.subject.endsWith('stand down'))!
+    return { subject: guest.subject, guest: await text(guest.react as ReactElement), office: await text(office.react as ReactElement) }
+  }
+
+  test('all of it sent back, past what was quoted: every figure is what Stripe sent', async () => {
+    const said = await told({ refund_amount: 180, refund_quoted_cash: 162, refund_quoted_gift: 0 })
+    expect(said.subject).toBe('Cancelled, your $180.00 refund is on its way (MAPL-DADB0A4D)')
+    expect(said.guest).not.toContain('$162.00')
+    expect(said.guest).not.toContain('Administration charge')
+    expect(said.office).toContain('$180.00')
+    expect(said.office).not.toContain('$162.00')
+  })
+
+  test('with a gift card in it: both parts, one total, and only the real charge', async () => {
+    const said = await told({ gift_card_amount: 100, refund_amount: 80, refund_quoted_cash: 80, refund_quoted_gift: 82 })
+    expect(said.subject).toBe('Cancelled, $80.00 back to your card and $82.00 to your gift card (MAPL-DADB0A4D)')
+    expect(said.guest).toMatch(/Total refunded\s+\$162\.00/)
+    expect(said.guest).toMatch(/Administration charge \(10%\)\s+.{0,3}\$18\.00/)
+    expect(said.office).toContain('$162.00')
+    expect(said.office).toContain('$18.00')
+  })
+})
+
+describe('one rule for what is sent back and what is said about it', () => {
+  test('for any price, gift card and refund: card, gift card and charge add up to what was paid, and nobody gets back more than they put in', () => {
+    for (let i = 0; i < 4000; i++) {
+      const paid = 1 + (i * 7919) % 90_000
+      const held = i % 3 ? 0 : (i * 104_729) % (paid + 1)
+      const captured = paid - held
+      const byHand = i % 2 === 0 && captured > 0
+      const total = Math.round(paid * 0.9)
+      const quoted = i % 5 === 0 ? { refund_quoted_cash: null, refund_quoted_gift: null } : { refund_quoted_cash: Math.min(total, captured) / 100, refund_quoted_gift: Math.max(0, total - captured) / 100 }
+      const b = { total_paid: paid / 100, gift_card_amount: held ? held / 100 : null, refund_amount: (byHand ? 1 + (i * 31) % captured : total) / 100, ...quoted }
+      const s = refundSplit(b, byHand)
+      expect([s.cash + s.gift, s.total + s.kept], JSON.stringify(b)).toEqual([s.total, paid])
+      expect(s.cash <= captured && s.gift <= held && s.kept >= 0, JSON.stringify(b)).toBe(true)
+      // What is sent is what is said: the bank card's part has gone already when it was made by hand.
+      const shares = refundShares({ ...b, refund_decided_by: byHand ? null : 'admin-1' } as never)
+      expect(shares).toEqual({ cash: byHand ? 0 : s.cash, gift: s.gift })
+    }
   })
 })
 

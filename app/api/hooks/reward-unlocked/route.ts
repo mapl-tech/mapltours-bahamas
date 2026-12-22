@@ -18,6 +18,9 @@ import { BRAND } from '@/lib/region'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+/** Two tries, inside the five seconds Supabase waits. */
+const SEND_TIMEOUT_MS = 2_000
+
 interface RewardRow {
   id: string
   user_id: string
@@ -71,27 +74,33 @@ export async function POST(req: Request) {
   // throw here, before anything was sent (lib/guest-name).
   const { firstName } = guestNames(userRes.user.user_metadata)
 
-  try {
-    await sendEmail({
-      to: userRes.user.email,
-      from: BRAND_FROM,
-      subject: `🎉 ${record.percent}% off your next ${BRAND} tour, ${record.code}`,
-      react: RewardUnlocked({
-        firstName,
-        code: record.code,
-        percent: record.percent,
-        expiresAt: record.expires_at,
-        milestone: record.milestone,
-      }),
-      tags: [
-        { name: 'category', value: 'reward_unlocked' },
-        { name: 'milestone', value: String(record.milestone) },
-      ],
-    })
-    return NextResponse.json({ ok: true, sent: 'reward_unlocked' })
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'unknown'
-    console.error('[hook:reward-unlocked] dispatch failed', msg)
-    return NextResponse.json({ ok: false, error: msg })
+  const email = {
+    to: userRes.user.email,
+    from: BRAND_FROM,
+    subject: `🎉 ${record.percent}% off your next ${BRAND} tour, ${record.code}`,
+    react: RewardUnlocked({
+      firstName,
+      code: record.code,
+      percent: record.percent,
+      expiresAt: record.expires_at,
+      milestone: record.milestone,
+    }),
+    tags: [
+      { name: 'category', value: 'reward_unlocked' },
+      { name: 'milestone', value: String(record.milestone) },
+    ],
+    // One name, so that the second try is never a second email.
+    dedupe: `reward-unlocked/${record.id}`,
+    timeoutMs: SEND_TIMEOUT_MS,
   }
+  // Supabase sends its message once and does not repeat it. One refused email
+  // was answered "sent", and the guest was never told of their reward. It is
+  // on their account and at checkout all the same.
+  let res = await sendEmail(email)
+  if (!res.ok) res = await sendEmail(email)
+  if (!res.ok) {
+    console.error('[hook:reward-unlocked] not sent', { reward: record.id, error: res.error })
+    return NextResponse.json({ ok: false, error: 'not_sent' }, { status: 500 })
+  }
+  return NextResponse.json({ ok: true, sent: 'reward_unlocked' })
 }

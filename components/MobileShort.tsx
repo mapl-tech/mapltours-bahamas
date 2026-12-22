@@ -15,7 +15,7 @@ import { useTourFit } from '@/lib/use-tour-fit'
 import { useCtaSwap } from '@/lib/use-cta-swap'
 import { addTourToTrip } from '@/lib/add-to-trip'
 import { swapReason } from '@/lib/reel-feed'
-import { shownPrice, AREA_TOWN, askPriceHref } from '@/lib/stay-area'
+import { shownPrice, AREA_TOWN, useElsewhereAsk } from '@/lib/stay-area'
 import { useStayZone } from '@/lib/use-stay-zone'
 import { Check, Star, MapPin, Clock, Play, TrendingUp } from 'lucide-react'
 
@@ -429,21 +429,21 @@ export default memo(function MobileShort({
                 <Check size={16} strokeWidth={3} aria-hidden /> {t('Added')} · {t('Checkout')}
               </Link>
             ) : notSold && zone ? (
-              // Not booked online from the guest's area: a price by email instead.
-              <a
-                href={askPriceHref(exp.title, zone)}
-                onClick={(e) => e.stopPropagation()}
+              // Not booked online from the guest's area: a price by email instead, asked for on the page.
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); useElsewhereAsk.getState().open(exp) }}
                 style={{
-                  pointerEvents: 'auto',
+                  pointerEvents: 'auto', border: 'none', cursor: 'pointer',
                   width: '100%', marginTop: 10, minHeight: 48,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   borderRadius: 14, background: 'white', color: '#000',
                   fontSize: 15, fontWeight: 700, fontFamily: 'var(--font-dm-sans)',
-                  textDecoration: 'none',
                 }}
               >
                 {t('Get a price')}
-              </a>
+              </button>
             ) : (
               <button
                 ref={cta.ref}

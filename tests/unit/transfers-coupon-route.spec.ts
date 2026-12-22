@@ -15,6 +15,8 @@ import { POST } from '@/app/api/transfers/checkout/route'
 
 const state = vi.hoisted(() => ({
   coupon: null as Record<string, unknown> | null,
+  /** How the lookup of a code fails, for as many questions as `times`. */
+  couponDown: null as null | { message: string; times: number },
   emailUses: 0,
   /** When set, the fake gift ledger claims exactly this many cents (capped at what is owed). */
   giftBalanceCents: 0,
@@ -49,24 +51,25 @@ vi.mock('@/lib/gift-redemption', () => ({
     const amountCents = Math.min(state.giftBalanceCents, capCents)
     return { ok: true, claim: { amountCents, amount: amountCents / 100, giftCardId: 'gc_test' } }
   },
-  releaseGiftClaim: async () => {},
-  settleGiftClaim: async () => {},
+  releaseGiftClaim: async () => true,
+  // gift_pay counts the code in the same step (migration 049).
+  payWithGift: async (_db: unknown, _bookingId: string, extras: { coupon?: { id: string; email: string; amount: number } | null }) => {
+    if (extras.coupon) state.consumed.push({ couponId: extras.coupon.id, email: extras.coupon.email, amount: extras.coupon.amount })
+    return { state: 'paid', rewardUsed: null, coupon: extras.coupon ? 'counted' : null }
+  },
 }))
 vi.mock('@/lib/email/booking', () => ({ maybeSendTravelerConfirmation: async () => ({ ok: true }), maybeSendOperatorAlert: async () => ({ ok: true }), resolveOpsRecipients: async () => [] }))
 // The rewritten routes replace booking items atomically and resolve ops recipients; neither touches money here.
 vi.mock('@/lib/booking-items', () => ({ replaceBookingItems: async () => ({ error: null }) }))
 vi.mock('@/lib/email/send', () => ({ sendEmail: async () => ({ ok: true }), operatorAlertRecipients: () => [] }))
-vi.mock('@/lib/coupon-redemption', () => ({ consumeCoupon: async (_db: unknown, input: Record<string, unknown>) => { state.consumed.push(input); return { ok: true, alreadyCounted: false, overRedeemed: false } } }))
 
 function builder(table: string) {
   const ctx: { op: string; row?: Record<string, unknown>; list?: boolean } = { op: 'select' }
   const resolve = () => {
-    if (table === 'coupons' && ctx.op === 'select') return { data: state.coupon, error: null }
+    if (table === 'coupons' && ctx.op === 'select') return state.couponDown && state.couponDown.times-- > 0 ? { data: null, error: { message: state.couponDown.message } } : { data: state.coupon, error: null }
     if (table === 'coupon_redemptions' && ctx.op === 'select') return { data: null, error: null, count: state.emailUses }
     if (table === 'bookings' && ctx.op === 'insert') { state.inserts.push({ table, row: ctx.row! }); return { data: { id: 'b_test' }, error: null } }
     if (table === 'booking_items' && ctx.op === 'insert') { state.inserts.push({ table, row: ctx.row! }); return { data: null, error: null } }
-    // The gift-covered settle marks the reserved claim spent and expects the row back.
-    if (table === 'gift_card_redemptions' && ctx.op === 'update') return { data: [{ id: 'r_test' }], error: null }
     if (table === 'bookings' && ctx.op === 'select') return { data: ctx.list ? [] : { gift_card_id: null, gift_card_amount: null, stripe_payment_id: null, status: 'pending' }, error: null }
     // The verified attach awaits the update as a list and requires one row back.
     if (table === 'bookings' && ctx.op === 'update') return { data: ctx.list ? [{ id: 'b_test' }] : { id: 'b_test' }, error: null }
@@ -108,7 +111,7 @@ beforeEach(() => { state.coupon = null; state.emailUses = 0; state.giftBalanceCe
 describe('POST /api/transfers/checkout with a coupon', () => {
   it('charges the fare net of the code and leaves the driver\'s payout untouched', async () => {
     state.coupon = shared()
-    const res = await post({ amount: gross, items: [item], customer, couponCode: 'dominican5' })
+    const res = await post({ amount: gross, items: [item], customer, couponCode: 'bahamas5' })
     const data = await res.json()
     expect(res.status).toBe(200)
     const discount = couponDiscountCents('percent', 5, grossCents)
@@ -229,5 +232,35 @@ describe('POST /api/transfers/checkout with a coupon', () => {
     const booking = state.inserts.find((i) => i.table === 'bookings')!.row
     expect(booking.coupon_code).toBeNull()
     expect(Number(booking.coupon_discount)).toBe(0)
+  })
+})
+
+/**
+ * `couponCode` in the answer makes the page take the code off, and the next tap asks for the full price. It went with
+ * every failed lookup, so a second of silence from the database cost a guest their discount (Dec 21 2026).
+ */
+describe('POST /api/transfers/checkout: a code that could not be looked up', () => {
+  beforeEach(() => { state.couponDown = null; vi.spyOn(console, 'error').mockImplementation(() => {}) })
+  const tap = async () => { const res = await post({ amount: gross, items: [item], customer, couponCode: 'BAHAMAS5' }); return { status: res.status, body: await res.json() } }
+
+  it('one blip is asked again, and the guest never knows', async () => {
+    state.coupon = shared()
+    state.couponDown = { message: 'statement timeout', times: 1 }
+    expect((await tap()).body).toMatchObject({ clientSecret: expect.any(String), couponDiscount: expect.any(Number) })
+  })
+
+  it.each([['the database did not answer', 'statement timeout', 500], ['nor could it be reached', 'TypeError: fetch failed', 503]])('%s: said, and the code stays on the page for the next tap', async (_l, message, status) => {
+    state.coupon = shared()
+    state.couponDown = { message, times: 9 }
+    const { status: got, body } = await tap()
+    expect([got, body.couponCode, state.intents.length, state.inserts.length]).toEqual([status, undefined, 0, 0])
+    expect(body.error).toMatch(/[Pp]lease try again/)
+    state.couponDown = null
+    expect((await tap()).body.couponDiscount).toBeGreaterThan(0)
+  })
+
+  it('a site with no codes to look in: no other tap would find it, so the page goes on without it', async () => {
+    state.couponDown = { message: 'relation "public.coupons" does not exist', times: 9 }
+    expect(await tap()).toMatchObject({ status: 503, body: { couponCode: true } })
   })
 })

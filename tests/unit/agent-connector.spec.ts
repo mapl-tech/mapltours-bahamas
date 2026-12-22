@@ -14,6 +14,7 @@ import { CANCELLATION_SUMMARY } from '@/lib/refund-pricing'
 import { PAYMENT_METHODS } from '@/lib/payment-methods'
 import { PAUSED_TOURS, pauseNotice } from '@/lib/tour-pause'
 import { experiences } from '@/lib/experiences'
+import { cruiseLine } from '@/lib/tour-facts'
 
 /*
  * Every tour is sold from one region (lib/tour-zones), so no traveler is
@@ -137,12 +138,25 @@ describe('start_tour_booking', () => {
       // A Nassau tour for a traveler staying in the made-up east region, or on another island: not booked online from there.
       { tour: TOUR, guests: 2, date: '2027-03-07', pickup_hotel: TEST.lodge },
       { tour: TOUR, guests: 2, date: '2027-03-07', pickup_hotel: 'Great Exuma' },
+      // The ride to the dolphins starts at a hotel or villa only: never from the cruise port or the airport.
+      { tour: 'ride-to-the-dolphins-and-back', guests: 2, date: '2027-03-07', pickup_hotel: 'Nassau Cruise Port' },
+      { tour: 'ride-to-the-dolphins-and-back', guests: 2, date: '2027-03-07', pickup_hotel: 'the cruise port' },
+      { tour: 'ride-to-the-dolphins-and-back', guests: 2, date: '2027-03-07', pickup_hotel: 'Nassau airport' },
     ]) {
       const { tools: browser } = capturingTools(O, now)
       const expected = await toolNamed(browser, 'start_tour_booking').execute(input)
       expect(expected.error, JSON.stringify(input)).toBeTruthy()
       expect(await tool('start_tour_booking').execute(input), JSON.stringify(input)).toEqual(expected)
     }
+  })
+
+  test('the ride to the dolphins at the cruise port: refused with why, in its own catalogue words, and no link; from a hotel it is linked', async () => {
+    const r = await tool('start_tour_booking').execute({ tour: 'ride-to-the-dolphins-and-back', guests: 2, date: '2027-03-07', pickup_hotel: 'Nassau Cruise Port' })
+    expect(r.error).toBe("Ride to the Dolphins and Back starts at a hotel or villa only, not at the Nassau Cruise Port (Prince George Wharf): Dolphin Encounters asks cruise guests to book through their ship. Give pickup_hotel as the traveler's hotel or villa, or offer a tour that picks up there (list_tours with that area).")
+    expect(r.bookingUrl).toBeUndefined()
+    const ok = await tool('start_tour_booking').execute({ tour: 'ride-to-the-dolphins-and-back', guests: 2, date: '2027-03-07', pickup_hotel: 'Grand Hyatt' })
+    expect(ok.status).toBe('booking_link_ready')
+    expect(parseHandoff(new URL(String(ok.bookingUrl)).searchParams, NOW)).toEqual({ ok: true, handoff: { kind: 'tour', slug: 'ride-to-the-dolphins-and-back', guests: 2, date: '2027-03-07', pickupHotel: 'Grand Hyatt Baha Mar' } })
   })
 
   test('a tour link reopens to the tour, date, party and pickup', async () => {
@@ -258,7 +272,16 @@ describe('what the connector tells an assistant', () => {
     expect(r.rides.luggage).toBe(TRANSFER_FAQS.find((f) => /luggage/i.test(f.q))!.a)
     expect(r.payment).toBe(`Paid in US dollars when booking, ${PAYMENT_METHODS}. Stripe processes the payment.`)
     expect(r.tours.private).toMatch(/^Every tour is private/)
-    expect(r.tours.pricing).toBe('Each tour has one price for the group it covers, and each guest after that adds a little; get_tour gives the exact total for a party.')
+    // What one more guest adds, in dollars from the prices checkout charges, never "a little".
+    expect(r.tours.pricing).toBe('Each tour has one price for the group it covers, and each guest after that adds $35 to $36, up to 12 in all; get_tour gives the exact total for a party.')
+    // Where the tours on sale pick up (the private driver is paused here, so two of the three on sale pick up at the
+    // airport and the port), and the ride to the dolphins named with its own catalogue reason.
+    const dolphins = experiences.find((e) => e.id === 204)!
+    expect(r.tours.includes).toBe(`Pickup and drop-off at the traveler's hotel or villa, and for two of the tours at Nassau airport or the Nassau Cruise Port too, plus what get_tour lists as included. The ${dolphins.title} is the exception: ${cruiseLine(dolphins)!.replace(/^Coming in on a cruise ship\?\s*/, '')} Entry fees and meals are paid on the day.`)
+    expect(r.tours.includes).toContain('Dolphin Encounters asks cruise guests to book through their ship, so this ride starts at a hotel or villa.')
+    // Not sold: Lucaya National Park, and a ride that does not touch the airport.
+    expect(r.notSold).toContain('Lucaya National Park, on Grand Bahama: no tour goes there, and our local partner has not confirmed one.')
+    expect(r.notSold).toContain('A ride that does not start or end at Nassau airport, such as from the cruise port to a hotel: every ride runs between the airport and one hotel, villa or the cruise port. The traveler asks by email at contact@mapltoursbahamas.com.')
     // Nothing nobody has confirmed: no cooling, no drinks, no name sign, no separate guide, no saving on a round trip.
     expect(JSON.stringify(r)).not.toMatch(/air[- ]condition|wi-?fi|bottled water|a sign\b|\bguide\b|\bsav(e|es|ing)\b|% off/i)
     // Each paused tour with its reason and the tour on sale instead (lib/tour-pause PAUSE_NOTICE).

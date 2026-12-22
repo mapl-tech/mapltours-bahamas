@@ -44,7 +44,7 @@ import { AIRPORTS } from '../../lib/airports'
 import { parseDurationHours } from '../../lib/day-hours'
 import {
   TOUR_GUIDE_BY_TAG, SHORE_GUIDE,
-  hoursWords, tourFaqs, tourGuideSlug, tourMetaDescription, tourPageTitle, tourPath, tourPriceFacts, relatedTours,
+  hoursWords, tourFaqs, tourGuideSlug, tourMetaDescription, tourPageTitle, tourPath, tourPriceFacts, relatedTours, extraTourGuestSentence,
 } from '../../lib/tour-facts'
 
 /**
@@ -83,11 +83,18 @@ describe('"About this tour" is in the page\'s own HTML', () => {
     if (e.ages) expect(words).toContain(`Ages ${e.ages}.`)
     if (e.fitness) expect(words).toContain(e.fitness)
     // Pickup: hotels and villas on both islands, the airport and the cruise port, the hours planned around the ship.
+    // The ride to the dolphins starts at a hotel or villa only: Dolphin Encounters asks cruise guests to book through
+    // their ship, and the page says so.
     expect(words).toContain(e.fromHotel!)
     expect(words).toMatch(/hotels and villas in Nassau, on Cable Beach and on Paradise Island/)
-    expect(words).toContain(`${AIRPORTS.NAS.short} (NAS)`)
-    expect(words).toContain('at the Nassau Cruise Port')
-    expect(words).toContain('Put your ship and its all-aboard time in the note when you book')
+    if (e.id === 204) {
+      expect(words).not.toContain('at the Nassau Cruise Port')
+      expect(words).toContain('Dolphin Encounters asks cruise guests to book through their ship, so this ride starts at a hotel or villa.')
+    } else {
+      expect(words).toContain(`${AIRPORTS.NAS.short} (NAS)`)
+      expect(words).toContain('at the Nassau Cruise Port')
+      expect(words).toContain('Put your ship and its all-aboard time in the note when you book')
+    }
     expect(words).toContain(`${CANCELLATION_SUMMARY.lead} ${CANCELLATION_SUMMARY.detail}`)
     // A breadcrumb (Home, Tours, the tour), a way to the rides, other tours and the journal.
     expect(html).toMatch(/<nav aria-label="Breadcrumb"[\s\S]*href="\/"[\s\S]*href="\/explore"[\s\S]*aria-current="page">[^<]*<\/span>/)
@@ -110,10 +117,14 @@ describe('"About this tour" is in the page\'s own HTML', () => {
       const party = p.mode === 'group' && !p.perPersonAddon ? p.tierMax : 1
       const prices = zonePrices(p, party).map((z) => z.price)
       expect(words, e.title).toContain(`$${Math.min(...prices)} ${tourPriceFacts(e).unit}`)
-      expect(words, e.title).toContain('with pickup anywhere in Nassau & Paradise Island.')
+      // Anywhere for a tour that starts at the airport and the cruise port too; the ride to the dolphins at a hotel or villa.
+      expect(words, e.title).toContain(e.id === 204 ? 'with pickup at any hotel or villa in Nassau & Paradise Island.' : 'with pickup anywhere in Nassau & Paradise Island.')
+      // What each guest past the party adds is a figure, the helper's own sentence, never "a little".
+      expect(words, e.title).not.toContain('adds a little')
+      if (extraTourGuestSentence(e)) expect(words, e.title).toContain(extraTourGuestSentence(e)!)
       expect(words.includes('For two or more guests.'), e.title).toBe((e.minGuests ?? 1) === 2)
     }
-    expect(singleExperiences.map((e) => tourPriceFacts(e).short)).toEqual(['$180 for up to 5 people', '$299 for up to 7 people', '$240 for up to 7 people'])
+    expect(singleExperiences.map((e) => tourPriceFacts(e).short)).toEqual(['$180 for up to 5 people', '$299 for up to 7 people', '$240 for up to 7 people', '$120 for up to 7 people'])
   })
 
   test('the ways on are tours on sale, never the tour itself, and its guide is a post in the journal', () => {
@@ -183,7 +194,11 @@ describe('five questions, from the catalogue alone, in the page and its FAQPage 
     expect(faqs[1].a).toContain(hoursWords(e).replace(/^./, (c) => c.toUpperCase()))
     if (e.ages) expect(faqs.find((f) => /minimum age/.test(f.q))?.a).toBe(`Ages ${e.ages}.${e.fitness ? ` ${e.fitness}` : ''}`)
     else expect(qs.some((q) => /minimum age/.test(q))).toBe(false)
-    expect(faqs.find((f) => /from the Nassau Cruise Port\?$/.test(f.q))?.a).toBe('Yes. Put your ship and its all-aboard time in the note when you book, and your driver plans the time around it.')
+    // The ride to the dolphins says no, and why: it cannot pick up at the port.
+    expect(faqs.find((f) => /from the Nassau Cruise Port\?$/.test(f.q))?.a).toBe(e.id === 204
+      ? 'No. Dolphin Encounters asks cruise guests to book through their ship, so this ride starts at a hotel or villa.'
+      : 'Yes. Put your ship and its all-aboard time in the note when you book, and your driver plans the time around it.')
+    expect(faqs[1].a).toBe(e.id === 204 ? 'About 6 hours, from pickup at your hotel to drop-off.' : `${hoursWords(e).replace(/^./, (c) => c.toUpperCase())}, from pickup at your hotel or the cruise port to drop-off.`)
     if (e.bring?.length) expect(qs.some((q) => /bring/.test(q))).toBe(true)
     for (const f of faqs) expect(`${f.q} ${f.a}`).not.toMatch(/[–—]|\bjermaine\b|\bguide\b/i)
 
@@ -218,7 +233,8 @@ describe('titles, descriptions and structured data', () => {
     expect(trip['@id']).toBe(`${url}#tour`)
     expect(trip.url).toBe(url)
     expect(trip.provider).toEqual({ '@id': ORGANIZATION_ID })
-    expect(trip.brand).toEqual({ '@id': ORGANIZATION_ID })
+    // No `brand`: schema.org gives it to a Product or a Service, never a TouristTrip; the provider is the business.
+    expect(trip).not.toHaveProperty('brand')
     expect(JSON.stringify(ld)).not.toMatch(/aggregateRating|"review"/)
     const crumbs = graph.find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement.map((c: LdNode) => [c.name, c.item])
     expect(crumbs).toEqual([['Home', SITE_ORIGIN], ['Tours', `${SITE_ORIGIN}/explore`], [e.title, url]])
@@ -243,10 +259,13 @@ describe('titles, descriptions and structured data', () => {
       expect(meta.robots).toBeUndefined()
       // Its lead, then private, how long, the pickup and the price, in the longest wording a results page shows whole.
       const [, facts] = (meta.description as string).split(`${e.seoLead} `)
+      // The pickup the tour really has: the ride to the dolphins starts at a hotel or villa, never the cruise port.
+      const pickup = e.id === 204 ? 'hotel or villa pickup' : 'hotel or cruise port pickup'
       expect([
-        `Private for your group, ${hoursWords(e)} with hotel or cruise port pickup. ${tourPriceFacts(e).short}.`,
-        `Private, ${hoursWords(e)}, with hotel or cruise port pickup. ${tourPriceFacts(e).short}.`,
+        `Private for your group, ${hoursWords(e)} with ${pickup}. ${tourPriceFacts(e).short}.`,
+        `Private, ${hoursWords(e)}, with ${pickup}. ${tourPriceFacts(e).short}.`,
       ]).toContain(facts)
+      if (e.id === 204) expect(`${meta.description} ${JSON.stringify(trip.offers)}`).not.toMatch(/cruise port/i)
       const offer = trip.offers
       expect(offer['@type']).toBe('Offer')
       expect(offer.url).toBe(url)

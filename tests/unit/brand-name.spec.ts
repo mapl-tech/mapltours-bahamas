@@ -27,10 +27,8 @@ const DIRS = ['app', 'components', 'emails', 'lib', 'netlify', 'supabase/templat
 const EXCEPTIONS: Record<string, { count: number; why: string }> = {
   // The gift card's art sets the lockup over two elements: "MAPL Tours" with "Bahamas" in the next one.
   'components/GiftCardsView.tsx': { count: 1, why: 'stacked logo lockup, "Bahamas" is the next element' },
-  // The journal's own name, the family's. Renaming it changes page titles and structured data: owner's call.
-  'lib/seo-copy.ts': { count: 1, why: 'the journal is named "The MAPL Tours Journal": BLOG_NAME' },
-  'components/BlogIndex.tsx': { count: 1, why: 'the journal is named "The MAPL Tours Journal"' },
-  'app/blog/[slug]/page.tsx': { count: 2, why: 'the journal is named "The MAPL Tours Journal"; the author line names the brand in full' },
+  // The journal's own name was the family's "The MAPL Tours Journal" until Dec 20 2026; it is now "The MAPL Tours
+  // Bahamas Journal" (lib/seo-copy BLOG_NAME), the brand in full, so it needs no exception.
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -56,7 +54,8 @@ function copyOf(file: string): string {
 // "MAPL Tours Limited" is the registered company, not a shortened brand: the
 // Terms and the Privacy Policy name it. Footers on the site and in emails stay
 // "MAPL Tours Bahamas".
-const BARE = /MAPL Tours(?! Bahamas)(?! Jamaica)(?! Dominican Republic)(?! Inc)(?! Limited)/g
+// No longer "MAPL Tours Dominican Republic": the owner, Dec 20 2026, "Replace all references of DR".
+const BARE = /MAPL Tours(?! Bahamas)(?! Jamaica)(?! Inc)(?! Limited)/g
 
 const found: Record<string, number> = {}
 for (const dir of DIRS) {
@@ -88,6 +87,7 @@ describe('the brand name is written in full', () => {
     const withBrand = files.filter((f) => /MAPL Tours Bahamas|\bBRAND\b/.test(copyOf(f)))
     expect(withBrand.length).toBeGreaterThan(30)
     expect('Book with MAPL Tours today'.match(BARE)).toHaveLength(1)
-    expect('MAPL Tours Bahamas, the sister of MAPL Tours Jamaica and MAPL Tours Dominican Republic'.match(BARE)).toBeNull()
+    expect('MAPL Tours Bahamas, the sister of MAPL Tours Jamaica'.match(BARE)).toBeNull()
+    expect('the sister of MAPL Tours Dominican Republic'.match(BARE)).toHaveLength(1)
   })
 })

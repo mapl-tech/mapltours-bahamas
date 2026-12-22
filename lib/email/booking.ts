@@ -6,6 +6,7 @@ import { CONFIRMATION_SEND } from '@/lib/email/confirmation-send'
 import { cardChargedFor } from '@/lib/payment-split'
 import {
   claimEmailChannel as sharedClaimEmailChannel,
+  whatBecameOf,
   releaseEmailChannel as sharedReleaseEmailChannel,
   type ClaimOutcome,
 } from '@/lib/email/claim'
@@ -21,11 +22,15 @@ import { travelPartyUrl } from '@/lib/travel-party-server'
  * This lived inside the Stripe webhook until gift cards arrived. A booking
  * paid for entirely with a gift card has no PaymentIntent and so no webhook
  * ever fires for it, but it still has to produce exactly the same traveler
- * confirmation and the same operator dispatch. Two copies of that logic would
- * have drifted, so it lives here and both callers share it.
+ * confirmation and the same operator dispatch, and so must the job that
+ * finishes what was cut off (lib/unfinished). The webhook kept a copy of its
+ * own, which fell behind twice (the pickup time the guest chose, the price of
+ * a line), so since Dec 21 2026 all of them call this one.
  *
- * Behaviour is unchanged from the webhook original, including the per-channel
- * claim gates that make repeat delivery safe.
+ * Each email is claimed before it goes, so repeats send it once, and a claim
+ * with no send behind it is taken over (lib/email/claim). For that the message
+ * must be the same whoever sends it: the row as the database holds it, paid
+ * date included, and the lines in one order.
  */
 
 export interface BookingItemRow {
@@ -53,6 +58,10 @@ export interface BookingRow {
   id: string
   status: string
   booking_type: 'tour' | 'transfer'
+  /** Read by the webhook's default-driver assignment, never by these emails. */
+  driver_name?: string | null
+  driver_phone?: string | null
+  paid_at?: string | null
   first_name: string | null
   last_name: string | null
   email: string | null
@@ -85,6 +94,20 @@ export type EmailResult = { ok: true } | { ok: false; reason: string; retryable:
 export { cardChargedFor }
 
 /**
+ * An email about a trip with no trip in it is worse than none: the guest was told "0 experiences" and the partner was
+ * told to drive nobody anywhere, because the lines could not be read and that was taken for there being none (Dec 21
+ * 2026). So it is not sent, and is still owed: whoever asked tries again, and the job tells the office (lib/unfinished).
+ */
+const noTrip = (bookingId: string): EmailResult => {
+  console.error('[booking-email] CRITICAL: no lines on this booking, so nothing is written about it', bookingId)
+  return { ok: false, reason: 'no_lines', retryable: true }
+}
+
+/** By the day, then the hour, then the name: the order the trip runs in, and the same one every time it is asked. */
+const when = (i: BookingItemRow) => `${i.date ?? ''} ${i.arrival_at ?? i.departure_at ?? ''} ${i.title ?? ''}`
+const inOrder = (items: BookingItemRow[]) => [...items].sort((a, b) => when(a).localeCompare(when(b)))
+
+/**
  * Atomically CLAIM one email channel before sending, so two concurrent /
  * duplicate webhook deliveries can't both pass a check-then-act gate and
  * double-send. The conditional UPDATE ... WHERE <col> IS NULL RETURNING is
@@ -96,29 +119,38 @@ async function claimEmailChannel(
   supabase: ReturnType<typeof createServiceClient>,
   bookingId: string,
   column: 'confirmation_email_sent_at' | 'operator_email_sent_at',
+  at: string,
 ): Promise<ClaimOutcome> {
   // Implementation lives in lib/email/claim.ts so the cancellation path
   // shares it. Signature kept column-typed for the callers below.
   // The paid-status guard matches the webhook: these senders only ever run
   // for a booking already marked paid (the gift-covered path marks it before
   // calling), so a refund landing in between must not let an email escape.
-  return sharedClaimEmailChannel(supabase, bookingId, column, 'bookings', { requireStatus: 'paid' })
+  return sharedClaimEmailChannel(supabase, bookingId, column, 'bookings', { requireStatus: 'paid', at })
 }
 
 async function releaseEmailChannel(
   supabase: ReturnType<typeof createServiceClient>,
   bookingId: string,
   column: 'confirmation_email_sent_at' | 'operator_email_sent_at',
+  at: string,
 ): Promise<void> {
-  await sharedReleaseEmailChannel(supabase, bookingId, column)
+  await sharedReleaseEmailChannel(supabase, bookingId, column, 'bookings', at)
 }
 
 export async function maybeSendTravelerConfirmation(
   supabase: ReturnType<typeof createServiceClient>,
   booking: BookingRow,
-  items: BookingItemRow[],
+  lines: BookingItemRow[],
 ): Promise<EmailResult> {
-  if (booking.confirmation_email_sent_at) return { ok: true }
+  const items = inOrder(lines)
+  const name = `booking-confirmed/${booking.id}`
+  /** Our mark, should this send have to be taken back. */
+  const at = new Date().toISOString()
+  const marked = booking.confirmation_email_sent_at
+  // Unsure is left to the job, which looks at every paid booking again (lib/unfinished).
+  if (marked && (await whatBecameOf(supabase, { name, id: booking.id, column: 'confirmation_email_sent_at', markedAt: marked })) !== 'never') return { ok: true }
+  if (!items.length) return noTrip(booking.id)
   if (!booking.email) {
     console.warn('[booking-email] no email on booking', booking.id)
     return { ok: false, reason: 'no_email_on_record', retryable: false }
@@ -131,7 +163,7 @@ export async function maybeSendTravelerConfirmation(
     // answered ok, Stripe got its 200, and a PAID booking's email was
     // dropped forever. An errored claim is now retryable: nobody holds the
     // channel, so asking Stripe to redeliver is safe and correct.
-    const claim = await claimEmailChannel(supabase, booking.id, 'confirmation_email_sent_at')
+    const claim = await claimEmailChannel(supabase, booking.id, 'confirmation_email_sent_at', at)
     if (claim === 'lost') return { ok: true }
     if (claim === 'error') return { ok: false, reason: 'claim_error', retryable: true }
   }
@@ -183,7 +215,7 @@ export async function maybeSendTravelerConfirmation(
           { name: 'booking_id', value: booking.id },
         ],
         ...CONFIRMATION_SEND,
-        dedupe: `booking-confirmed/${booking.id}`,
+        dedupe: name,
       })
     : await sendEmail({
         to: booking.email,
@@ -233,13 +265,13 @@ export async function maybeSendTravelerConfirmation(
           { name: 'booking_id', value: booking.id },
         ],
         ...CONFIRMATION_SEND,
-        dedupe: `booking-confirmed/${booking.id}`,
+        dedupe: name,
       })
 
   if (res.ok) {
     return { ok: true } // channel already stamped by claimEmailChannel
   }
-  await releaseEmailChannel(supabase, booking.id, 'confirmation_email_sent_at')
+  await releaseEmailChannel(supabase, booking.id, 'confirmation_email_sent_at', at)
   return { ok: false, reason: res.error ?? 'unknown_send_error', retryable: true }
 }
 
@@ -247,8 +279,8 @@ export async function maybeSendTravelerConfirmation(
 // transfer bookings) goes to it. OPERATIONS_EMAIL sets it as a
 // comma-separated list; empty or unset falls back to this site's own contact
 // inbox alone, never a person's: a default that names somebody mails every
-// guest's name, phone and hotel to them. Kept identical to the webhook's copy
-// (app/api/webhooks/stripe) and lib/email/cancellation.ts.
+// guest's name, phone and hotel to them. lib/email/cancellation.ts keeps
+// the same rule.
 const OPS_RECIPIENTS_DEFAULT = [CONTACT_EMAIL]
 
 export function resolveOpsRecipients(): string[] {
@@ -270,9 +302,14 @@ export function resolveOpsRecipients(): string[] {
 export async function maybeSendOperatorAlert(
   supabase: ReturnType<typeof createServiceClient>,
   booking: BookingRow,
-  items: BookingItemRow[],
+  lines: BookingItemRow[],
 ): Promise<EmailResult> {
-  if (booking.operator_email_sent_at) return { ok: true }
+  const items = inOrder(lines)
+  const name = `operator-alert/${booking.id}`
+  const at = new Date().toISOString()
+  const marked = booking.operator_email_sent_at
+  if (marked && (await whatBecameOf(supabase, { name, id: booking.id, column: 'operator_email_sent_at', markedAt: marked })) !== 'never') return { ok: true }
+  if (!items.length) return noTrip(booking.id)
   // Operations AND the partner who runs it (operatorAlertRecipients): a ride's
   // alert reaches the transport partner, a tour's the tour partner, never the
   // other one, so the alert that announces a trip reaches whoever runs it.
@@ -286,7 +323,7 @@ export async function maybeSendOperatorAlert(
     // answered ok, Stripe got its 200, and a PAID booking's email was
     // dropped forever. An errored claim is now retryable: nobody holds the
     // channel, so asking Stripe to redeliver is safe and correct.
-    const claim = await claimEmailChannel(supabase, booking.id, 'operator_email_sent_at')
+    const claim = await claimEmailChannel(supabase, booking.id, 'operator_email_sent_at', at)
     if (claim === 'lost') return { ok: true }
     if (claim === 'error') return { ok: false, reason: 'claim_error', retryable: true }
   }
@@ -326,7 +363,7 @@ export async function maybeSendOperatorAlert(
           { name: 'booking_id', value: booking.id },
         ],
         ...CONFIRMATION_SEND,
-        dedupe: `operator-alert/${booking.id}`,
+        dedupe: name,
       })
     : await sendEmail({
         to: opsRecipients,
@@ -358,13 +395,13 @@ export async function maybeSendOperatorAlert(
           { name: 'booking_id', value: booking.id },
         ],
         ...CONFIRMATION_SEND,
-        dedupe: `operator-alert/${booking.id}`,
+        dedupe: name,
       })
 
   if (res.ok) {
     return { ok: true }
   }
-  await releaseEmailChannel(supabase, booking.id, 'operator_email_sent_at')
+  await releaseEmailChannel(supabase, booking.id, 'operator_email_sent_at', at)
   return { ok: false, reason: res.error ?? 'unknown_send_error', retryable: true }
 }
 

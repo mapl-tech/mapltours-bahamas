@@ -1,4 +1,6 @@
 import { describe, test, expect, beforeAll, beforeEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ReactElement } from 'react'
 import { render } from '@react-email/render'
 import { getTransferPrice } from '@/lib/airport-transfers'
@@ -599,8 +601,10 @@ describe('what the recovery email says', () => {
 
   test('a tour cart keeps the tour reasons', async () => {
     const { text } = await send({})
-    expect(text).toContain('Your own licensed local driver, who shows you around.')
-    expect(text).toContain('Pickup at your hotel, your villa or the cruise port, and the ride back, are in the price.')
+    // True of every tour in the cart (Dec 20 2026): a driver for the group, and the cruise port only while each tour
+    // in it starts there.
+    expect(text).toContain('Your own licensed local driver, for your group alone.')
+    expect(text).toMatch(/Pickup at your hotel, your villa or the cruise port, and the ride back, are in the price\.|Pickup at your hotel or villa, and the ride back, are in the price\./)
     // Nobody separate guides, nothing is shared, and nothing about a flight.
     expect(text).not.toMatch(/\bguides?\b|shared|your flight|fixed fare/i)
   })
@@ -965,5 +969,26 @@ describe('the follow-ups: day 3 without the code, day 7 with it', () => {
     const [e] = state.sends
     expect((e.headers as Record<string, string>)['List-Unsubscribe']).toContain('/api/cart-reminders/stop?b=aaaaaaaa-1111-2222-3333-444444444444&t=')
     expect(await render(e.react as ReactElement, { plainText: true })).toMatch(/Stop these reminders/)
+  })
+})
+
+/**
+ * Whom a run must NOT write to is read from the bookings: inboxes reminded this week, orders and inboxes that have paid,
+ * carts started since. Supabase answers with 1,000 rows at most, whatever is asked for, and in no order of its own: past
+ * 1,000 payments in the window the guest who had just paid could be the row left out, and was told their trip was "still
+ * saved" (Dec 21 2026, found in a rehearsal with 1,075 paid bookings). Newest first, what is left out is the oldest.
+ */
+describe('the lists of who is not to be reminded', () => {
+  const src = readFileSync(join(process.cwd(), 'app/api/abandoned-cart/route.ts'), 'utf8').replace(/^\s*\/\/.*$/gm, '')
+
+  test.each(['recovery_email_sent_at', 'paid_at', 'created_at'])('read newest first by %s, for no more than Supabase gives', (column) => {
+    const read = src.slice(src.indexOf(`.gte('${column}', since)`))
+    expect(read.replace(/\s+/g, '').startsWith(`.gte('${column}',since).order('${column}',{ascending:false}).limit(1000)`)).toBe(true)
+  })
+
+  test('nothing here asks for more than that', () => {
+    const limits = Array.from(src.matchAll(/\.limit\((\d+)\)/g), (m) => Number(m[1]))
+    expect(limits.length).toBeGreaterThan(2)
+    expect(Math.max(...limits)).toBeLessThanOrEqual(1000)
   })
 })

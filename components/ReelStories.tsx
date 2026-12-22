@@ -10,11 +10,12 @@ import { useI18n } from '@/lib/i18n'
 
 /**
  * A tour's name under its circle, in the two short lines a 78px column holds: the title without the city it starts with
- * ("Nassau Tour with Flamingos & Fish Fry" is "Flamingos & Fish Fry") and without its length ("Private Driver for Half
- * a Day" is "Private Driver"). The reel names the place and the hours.
+ * ("Nassau Tour with Flamingos & Fish Fry" is "Flamingos & Fish Fry"), without its length ("Private Driver for Half
+ * a Day" is "Private Driver"), and a ride by what it goes to ("Ride to the Dolphins and Back" is
+ * "Dolphins"). The reel names the place and the hours.
  */
 export function storyLabel(title: string): string {
-  return title.replace(/^Nassau (?:Tour with )?/, '').replace(/ for (?:Half a Day|a Day)$/, '')
+  return title.replace(/^Nassau (?:Tour with )?/, '').replace(/ for (?:Half a Day|a Day)$/, '').replace(/^Ride to the (\w+)\b.*$/, '$1')
 }
 
 /**

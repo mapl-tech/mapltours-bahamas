@@ -732,8 +732,8 @@ describe('the tours as they are sold: one region, Nassau & Paradise Island', () 
 
   test('which tours, how they are priced, and the region they are sold from', () => {
     expect([...TOUR_ZONES]).toEqual(['nassau'])
-    expect(REAL.map((e) => e.id)).toEqual([201, 202, 203])
-    // All three for the party, none per person, and none with a smallest party.
+    expect(REAL.map((e) => e.id)).toEqual([201, 202, 203, 204])
+    // All four for the party, none per person, and none with a smallest party.
     for (const e of REAL) {
       expect(kindOf(cardOf(e)), e.title).toBe('area')
       expect(e.minGuests, e.title).toBeUndefined()
@@ -760,7 +760,11 @@ describe('the tours as they are sold: one region, Nassau & Paradise Island', () 
     // 264.80 / 0.963 = 274.97, $275. Twelve $350: 402.80 / 0.963 = 418.28, $419.
     expect(cost(203, [1, 7, 8, 12])).toEqual([200, 200, 230, 350])
     expect(price(203, [1, 7, 8, 12])).toEqual([240, 240, 275, 419])
-    expect(REAL.map((e) => e.price)).toEqual([180, 299, 240])
+    // The ride to the dolphins, $100 for up to seven: 115.30 / 0.963 = 119.73, so $120. Eight are $130: 149.80 / 0.963 =
+    // 155.56, $156. Twelve $250: 287.80 / 0.963 = 298.86, $299.
+    expect(cost(204, [1, 7, 8, 12])).toEqual([100, 100, 130, 250])
+    expect(price(204, [1, 7, 8, 12])).toEqual([120, 120, 156, 299])
+    expect(REAL.map((e) => e.price)).toEqual([180, 299, 240, 120])
   })
 
   test('a guest staying anywhere else is told where the tour is booked, on the tour page and at checkout', () => {

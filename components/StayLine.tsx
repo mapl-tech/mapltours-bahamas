@@ -1,11 +1,10 @@
 'use client'
 
 import { isZonePriced, tourPrice, zonesSold, type Experience } from '@/lib/experiences'
-import { AREA_TOWN, elsewhereHref, onlyZone, stayingLine, useAreaAsk } from '@/lib/stay-area'
+import { AREA_TOWN, onlyZone, stayingLine, useAreaAsk, useElsewhereAsk } from '@/lib/stay-area'
 import { TOUR_ZONE_LABEL } from '@/lib/tour-zones'
 import { useStayZone } from '@/lib/use-stay-zone'
 import { useI18n } from '@/lib/i18n'
-import { CONTACT_EMAIL } from '@/lib/region'
 
 /**
  * Under the price of a tour priced by where we pick the guest up: which area
@@ -14,12 +13,14 @@ import { CONTACT_EMAIL } from '@/lib/region'
  * adding anything. Nothing for a tour with one price everywhere.
  *
  * While one area sells every tour (lib/stay-area onlyZone) there is nothing to
- * change: the line says where we pick up, and "Staying elsewhere?" writes to
- * us for a price, the one thing the sheet offered such a guest.
+ * change: the line says where we pick up, and "Staying elsewhere?" opens a
+ * sheet that says every place the price already covers and asks for a price
+ * from anywhere else (components/ElsewhereSheet).
  */
 export default function StayLine({ exp, tone }: { exp: Experience; tone: 'dark' | 'light' }) {
   const zone = useStayZone()
   const open = useAreaAsk((s) => s.open)
+  const elsewhere = useElsewhereAsk((s) => s.open)
   const { t, formatPrice } = useI18n()
   if (!isZonePriced(exp.pricing)) return null
   // Before the guest has said: the honest range, both ends (the headline's
@@ -36,14 +37,9 @@ export default function StayLine({ exp, tone }: { exp: Experience; tone: 'dark' 
     return (
       <p className="stay-line dot-row" style={{ color: tone === 'dark' ? 'rgba(255,255,255,0.88)' : 'var(--text-secondary)' }}>
         <span>{t('Hotel pickup in {area}').replace('{area}', TOUR_ZONE_LABEL[one])}</span>
-        <a
-          className="stay-line-btn"
-          href={elsewhereHref(exp.title, one)}
-          onClick={(e) => e.stopPropagation()}
-          aria-label={`${t('Staying elsewhere? Email')} ${CONTACT_EMAIL} ${t('for a price.')}`}
-        >
+        <button type="button" className="stay-line-btn" aria-haspopup="dialog" onClick={(e) => { e.stopPropagation(); elsewhere(exp) }}>
           {t('Staying elsewhere?')}
-        </a>
+        </button>
       </p>
     )
   }

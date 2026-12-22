@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { replaceBookingItems, withoutColumnsFrom046 } from '@/lib/booking-items'
 
 /**
- * The legacy fallback (no replace_booking_items in the database) inserts the
+ * The legacy fallback (no order_lines in the database) inserts the
  * rows as they are, so a key with no column would fail the checkout. Only the
  * columns migration 046 adds can be missing there (046 creates the RPC too),
  * and they are left out. Both RPCs ignore keys they do not declare.
@@ -27,8 +27,14 @@ describe('replaceBookingItems without the RPC', () => {
   test('the RPC is handed the rows untouched', async () => {
     const calls: unknown[] = []
     const supabase = { rpc: async (_n: string, args: unknown) => { calls.push(args); return { error: null } } }
+    expect(await replaceBookingItems(supabase as never, 'b1', [row], 'a1')).toEqual({ error: null })
     await replaceBookingItems(supabase as never, 'b1', [row])
-    expect(calls).toEqual([{ p_booking_id: 'b1', p_items: [row] }])
+    expect(calls).toEqual([{ p_booking: 'b1', p_attempt: 'a1', p_items: [row] }, { p_booking: 'b1', p_attempt: null, p_items: [row] }])
+  })
+
+  test.each(['closed', 'not_pending'] as const)('%s: nothing was written, and the caller is told why', async (said) => {
+    const supabase = { rpc: async () => ({ data: said, error: null }) }
+    expect(await replaceBookingItems(supabase as never, 'b1', [row], 'a1')).toEqual({ error: null, refused: said })
   })
 
   test('withoutColumnsFrom046 strips exactly the four', () => {

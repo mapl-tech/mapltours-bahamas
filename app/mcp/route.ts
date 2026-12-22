@@ -21,17 +21,26 @@ import { linkOrigin, SITE, viaOf } from '@/lib/agent/booking-link'
 import { buildConnectorTools, CONNECTOR_VERSION } from '@/lib/agent/connector'
 import { agentPayDeps } from '@/lib/agent/pay-deps'
 import { getIp, rateLimit } from '@/lib/rate-limit'
-import { AIRPORTS, HOME_AIRPORT, airportLabel } from '@/lib/airports'
-import { INCLUDED_WORDS, MAX_TRANSFER_PASSENGERS } from '@/lib/airport-transfers'
+import { HOME_AIRPORT, airportLabel } from '@/lib/airports'
+import { INCLUDED_WORDS, MAX_TRANSFER_PASSENGERS, extraGuestWords } from '@/lib/airport-transfers'
 import { BRAND, CONTACT_EMAIL, TIME_LABEL, TIME_ZONE } from '@/lib/region'
+import { MAX_TOUR_GUESTS, hotelOnlySentences, toursExtraGuestUsd, toursPickupWords } from '@/lib/webmcp-tools'
 import server from '@/mcp/server.json'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+/**
+ * Where the tours pick up, from each tour's own pickup line (lib/tour-facts toursPickupPhrase), and each that starts at
+ * a hotel or villa only with its catalogue reason: the ride to the dolphins is never offered to a cruise guest at the
+ * port. What one more guest adds to a ride, for each trip, and to a tour, from the prices checkout charges.
+ */
+const TOUR_PICKUP = `${toursPickupWords().replace(/\byour hotel\b/, "the traveler's hotel")}.${hotelOnlySentences().map((s) => ` ${s}`).join('')}`
+const TOUR_EXTRA = toursExtraGuestUsd()
+
 const INSTRUCTIONS =
-  `${BRAND} runs private airport rides between ${airportLabel(HOME_AIRPORT)} and the hotels, villas and cruise port of New Providence and Paradise Island (which travelers call Nassau), and private tours there with pickup at the traveler's hotel or villa, ${AIRPORTS[HOME_AIRPORT].short} or the Nassau Cruise Port. It does not work on the other islands of The Bahamas. Every price comes from the live rate card, all-in, in US dollars; never quote one these tools did not return. ` +
-  `A ride's fare covers ${INCLUDED_WORDS}; each extra guest, up to ${MAX_TRANSFER_PASSENGERS} in all, adds a little, and ${MAX_TRANSFER_PASSENGERS + 1} or more are quoted by email at ${CONTACT_EMAIL}. A tour has one price for its group. ` +
+  `${BRAND} runs private airport rides between ${airportLabel(HOME_AIRPORT)} and the hotels, villas and cruise port of New Providence and Paradise Island (which travelers call Nassau), and private tours there with ${TOUR_PICKUP} It does not work on the other islands of The Bahamas. Every price comes from the live rate card, all-in, in US dollars; never quote one these tools did not return. ` +
+  `A ride's fare covers ${INCLUDED_WORDS}; each extra guest, up to ${MAX_TRANSFER_PASSENGERS} in all, adds ${extraGuestWords('one_way')} one way or ${extraGuestWords('round_trip')} to a round trip, and ${MAX_TRANSFER_PASSENGERS + 1} or more are quoted by email at ${CONTACT_EMAIL}. A tour has one price for its group${TOUR_EXTRA ? `, and each guest after that adds ${TOUR_EXTRA}, up to ${MAX_TOUR_GUESTS} in all` : ''}. ` +
   'A ride: find_transfer_destination, get_transfer_quote (its bookingUrl opens checkout with that ride filled in), check_transfer_timing, then start_transfer_booking for a checkout link with flights and times too. A tour: list_tours, get_tour, then start_tour_booking; pass on any note or hint a tool returns. ' +
   `Times are ${TIME_LABEL} (${TIME_ZONE}) written "YYYY-MM-DDTHH:MM". Tell the traveler the price and the cancellation terms (get_booking_terms) and get their yes before booking.`
 

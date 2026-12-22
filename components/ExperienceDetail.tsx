@@ -11,7 +11,7 @@ import { useI18n } from '@/lib/i18n'
 import { useCartStore, DAILY_HOUR_LIMIT } from '@/lib/cart'
 import { orderFeed, closeTarget, swapReason } from '@/lib/reel-feed'
 import { addTourToTrip, type AddResult } from '@/lib/add-to-trip'
-import { shownPrice, AREA_TOWN, askPriceHref, onlyZone } from '@/lib/stay-area'
+import { shownPrice, AREA_TOWN, onlyZone, useElsewhereAsk } from '@/lib/stay-area'
 import { useStayZone } from '@/lib/use-stay-zone'
 import StayLine from './StayLine'
 import { useSeenReels } from '@/lib/seen-reels'
@@ -19,7 +19,7 @@ import { useHydrated } from '@/lib/use-hydrated'
 import { useTourFit } from '@/lib/use-tour-fit'
 import { useCtaSwap } from '@/lib/use-cta-swap'
 import { isTourPaused } from '@/lib/tour-pause'
-import { factsOpenerLabel, priceRuleLines } from '@/lib/tour-facts'
+import { factsOpenerLabel } from '@/lib/tour-facts'
 import { useFocusTrap } from '@/lib/use-focus-trap'
 import Link from 'next/link'
 import Arrow from '@/components/ui/Arrow'
@@ -36,6 +36,7 @@ import { isUuid, type MentionPerson } from '@/lib/mentions'
 import MaplAvatar from '@/components/MaplAvatar'
 import { isMaplCreator, displayHandle, clipCredit, clipsInReelOrder, isMaplAccount } from '@/lib/creator'
 import TourDetailsSheet from './TourDetailsSheet'
+import { extraGuestLine } from './TourFacts'
 import aboutStyles from './TourAboutSection.module.css'
 import { CANCELLATION_SUMMARY } from '@/lib/refund-pricing'
 import { useApprovedClips, clipDateLabel, type TourVideo } from '@/lib/tour-videos'
@@ -154,6 +155,10 @@ function useStatusBarFloor() {
 }
 
 /** Keys that move focus or press a control: a keyboard user's (lastInputKey). */
+/** Whether a sheet or dialog is on screen. The area and "Staying elsewhere?" sheets are native <dialog>s, which carry no
+ *  role attribute: looked for by role alone, the feed moved on to the next tour behind an open one. */
+const sheetOnScreen = () => Array.from(document.querySelectorAll('[role="dialog"], dialog[open]')).some((d) => d.getClientRects().length > 0)
+
 const NAV_KEYS = new Set(['Tab', 'Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
 
 /** A guest's clip of a tour, played as its own reel right after the tour. */
@@ -364,6 +369,8 @@ function Reel({ exp, clip, isActive, near, ahead, advancesAtEnd, clipCount, mute
   // Give the page exactly one <h1>: the active reel's title carries the primary
   // heading; off-screen reels keep <h2> so we never render multiple h1s.
   const TitleTag = isActive ? 'h1' : 'h2'
+  // The Clips button's count, written once for the words under its disc and for its name, so the two never part.
+  const clipsWords = clipCount > 0 ? `${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}` : t('Clips')
   const facts = reelFacts(exp.included)
   // What the details dialog holds, and no more: "ages" and "what to bring" only where this tour has them.
   const factsLabel = t(factsOpenerLabel(exp))
@@ -1230,8 +1237,13 @@ function Reel({ exp, clip, isActive, near, ahead, advancesAtEnd, clipCount, mute
             on screen, so it pops in as each one arrives. */}
         <button
           onClick={(e) => { e.stopPropagation(); openClips() }}
-          // Starts with the visible words, for speech control (WCAG 2.5.3).
-          aria-label={`${clipCount > 0 ? `${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}` : 'Clips'} on this tour. Earn 5%: 5 approved clips from your trip get you 5% off your next tour`}
+          // Says what the screen shows, in its order: the "Earn 5%" bubble over
+          // the disc (on the reel on screen), then the count. Somebody who
+          // speaks to their phone says the words they see (WCAG 2.5.3), and
+          // Lighthouse reads the bubble's words too, aria-hidden or not: it
+          // failed "Clips on this tour. Earn 5%…" for putting them second
+          // (axe 4.12, Dec 22 2026).
+          aria-label={`${isActive ? 'Earn 5%. ' : ''}${clipsWords} on this tour. 5 approved clips from your trip get you 5% off your next tour`}
           aria-haspopup="dialog"
           // The top padding holds the "Earn 5%" bubble (globals.css) above
           // the disc, inside this button: it used to sit on the disc and 7px
@@ -1246,8 +1258,13 @@ function Reel({ exp, clip, isActive, near, ahead, advancesAtEnd, clipCount, mute
             <Film size={22} strokeWidth={1.8} />
             {isActive && <span className="reel-earn-bubble" aria-hidden="true">Earn 5%</span>}
           </span>
+          {/* Checkers join a button's words as drawn, with nothing between
+              its pieces: without this space they read "Earn 5%Clips", which
+              no name can match. A flex column draws no space between its
+              items, so nothing moves. */}
+          {' '}
           <span style={{ fontSize: 12, fontWeight: 700, fontFamily: 'var(--font-dm-sans)', padding: '1px 8px', borderRadius: 9999, background: 'rgba(0,0,0,0.6)', whiteSpace: 'nowrap' }}>
-            {clipCount > 0 ? `${clipCount} ${clipCount === 1 ? 'clip' : 'clips'}` : t('Clips')}
+            {clipsWords}
           </span>
         </button>
 
@@ -1610,20 +1627,21 @@ function Reel({ exp, clip, isActive, near, ahead, advancesAtEnd, clipCount, mute
               {t('See other tours')}
             </Link>
           ) : notSold && zone ? (
-            // Not booked online from the guest's area: the next step is a price by email.
-            <a
-              href={askPriceHref(exp.title, zone)}
-              onClick={(e) => e.stopPropagation()}
+            // Not booked online from the guest's area: the next step is a price by email, asked for on the page.
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={(e) => { e.stopPropagation(); useElsewhereAsk.getState().open(exp) }}
               style={{
-                minHeight: 48, minWidth: 140, padding: '0 22px', borderRadius: 9999,
+                minHeight: 48, minWidth: 140, padding: '0 22px', borderRadius: 9999, border: 'none', cursor: 'pointer',
                 background: 'white', color: '#000',
                 fontSize: 15, fontWeight: 700, fontFamily: 'var(--font-dm-sans)',
-                textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0,
+                whiteSpace: 'nowrap', flexShrink: 0,
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               }}
             >
               {t('Get a price')}
-            </a>
+            </button>
           ) : inCart ? (
             <Link
               ref={cta.ref}
@@ -1704,6 +1722,7 @@ function DesktopTourPanel({ exp, paused }: { exp: Experience; paused?: ReelPause
   const zone = useStayZone()
   const shown = shownPrice(exp, zone)
   const notSold = !inCart && !offSale && shown.notSold
+  const extraGuests = extraGuestLine(exp, t, formatPrice)
   const afterAdd = (result: AddResult) => {
     if (result === 'added') trackReelCtaTap(slug, 'added')
     else if (result === 'swapped') trackReelCtaTap(slug, 'swapped', tourFit.reason ?? 'day-fit')
@@ -1751,17 +1770,19 @@ function DesktopTourPanel({ exp, paused }: { exp: Experience; paused?: ReelPause
         </div>
         )}
         {notSold && zone ? (
-          <a
-            href={askPriceHref(exp.title, zone)}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => useElsewhereAsk.getState().open(exp)}
             style={{
               minHeight: 48, minWidth: 140, padding: '0 22px', borderRadius: 9999, flexShrink: 0,
-              background: 'white', color: '#000', textDecoration: 'none',
+              background: 'white', color: '#000', border: 'none', cursor: 'pointer',
               fontSize: 15, fontWeight: 700, fontFamily: 'var(--font-dm-sans)',
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             }}
           >
             {t('Get a price')}
-          </a>
+          </button>
         ) : offSale ? (
           <Link
             href={paused?.instead?.href ?? '/explore'}
@@ -1824,11 +1845,12 @@ function DesktopTourPanel({ exp, paused }: { exp: Experience; paused?: ReelPause
         </a>
       </p>
       {/* One area sells every tour (lib/stay-area onlyZone): a price list of one row said the price and the area above it
-          again, so only what they do not say is kept, how a group price grows past the party it covers. */}
+          again, so only what they do not say is kept, how a group price grows past the party it covers, with the figure
+          checkout charges (components/TourFacts extraGuestLine): the catalogue's own line said only "adds a little". */}
       {isZonePriced(exp.pricing) && !offSale ? (
         onlyZone() ? (
-          priceRuleLines(exp).length ? (
-            <p style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5, color: '#cccccc' }}>{priceRuleLines(exp).join(' ')}</p>
+          extraGuests ? (
+            <p style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5, color: '#cccccc' }}>{extraGuests}</p>
           ) : null
         ) : (
           <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
@@ -2135,6 +2157,7 @@ function MobileCommentsSheet({ comments, commentText, setCommentText, addComment
               size={30}
             />
             <input type="text"
+              className="comment-input"
               ref={inputRef}
               aria-label={isLoggedIn ? 'Write a comment. Type @ to tag someone.' : 'Sign in to comment'}
               placeholder={isLoggedIn ? (replyingTo ? `Reply to ${replyingTo.user}...` : 'Add a comment, @ to tag...') : 'Sign in to comment...'}
@@ -2434,9 +2457,14 @@ export default function ExperienceDetail({ slug, about, paused }: {
 
   // The feed changes under the reel on screen when the clips arrive or the
   // cart reorders the tours. Keep that reel on screen: find where it went and
-  // jump there before the browser paints.
+  // jump there before the browser paints. Keyed to which reels are in the
+  // feed, not to the array: a feed rebuilt with the same reels has moved
+  // nothing, and re-anchoring at every rebuild let this effect and the next
+  // one undo each other for ever, which crashed the page at the first swipe
+  // (Dec 21 2026).
   const activeKey = useRef<string | null>(null)
   const activeTourKey = useRef<string | null>(null)
+  const feedKeys = entries.map((e) => e.key).join('|')
   useLayoutEffect(() => {
     const key = activeKey.current
     if (!key) return
@@ -2448,7 +2476,7 @@ export default function ExperienceDetail({ slug, about, paused }: {
     scrollToEntry(idx, 'instant' as ScrollBehavior)
     setActiveIndex(idx)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries])
+  }, [feedKeys])
   useEffect(() => {
     const entry = entries[activeIndex]
     if (!entry) return
@@ -2572,7 +2600,7 @@ export default function ExperienceDetail({ slug, about, paused }: {
       const fromPage = !el || el === document.body || el === document.documentElement || el.tagName === 'MAIN'
       if (!fromPage && !column.contains(el)) return
       if (fromPage && lastPointerZone.current) return
-      if (Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => d.getClientRects().length > 0)) return
+      if (sheetOnScreen()) return
       const next = Math.max(0, Math.min(entries.length - 1, activeIndex + dir))
       e.preventDefault()
       if (next !== activeIndex) scrollToEntry(next)
@@ -2701,7 +2729,7 @@ export default function ExperienceDetail({ slug, about, paused }: {
     const focused = document.activeElement
     if (focused?.closest('input, textarea, select, [contenteditable="true"]')) return true
     if (lastInputKey.current && focused?.closest('.reel-item:not([inert]), .reel-panel') && !focused.closest('.reel-play-toggle')) return true
-    return Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => d.getClientRects().length > 0)
+    return sheetOnScreen()
   }
 
   const addComment = async () => {
@@ -3169,6 +3197,7 @@ export default function ExperienceDetail({ slug, about, paused }: {
             />
             <input
               type="text"
+              className="comment-input"
               aria-label={isLoggedIn ? 'Write a comment. Type @ to tag someone.' : 'Sign in to comment'}
               data-desktop-comment-input
               placeholder={isLoggedIn ? (replyingTo ? `Reply to ${replyingTo.user}...` : 'Add a comment, @ to tag...') : 'Sign in to comment...'}

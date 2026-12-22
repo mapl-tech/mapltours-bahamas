@@ -10,7 +10,7 @@ import { BRAND } from './region'
 import { cheapestFare } from './airport-transfers'
 import { singleExperiences } from './experiences'
 import { TOUR_ZONES, TOUR_ZONE_LABEL } from './tour-zones'
-import { tourPriceFacts, listAnd } from './tour-facts'
+import { tourPriceFacts, listAnd, picksUpAtPort } from './tour-facts'
 import { HOME_AIRPORT, TRANSFER_AREAS, areaFares, areaZone, driveWords, fareWords, type TransferArea } from './transfer-areas'
 
 export const TITLE_MAX = 60
@@ -32,8 +32,16 @@ export function lowestTourPrice(): number {
 /** The home page's whole title (title.absolute: the brand leads it, so the layout's suffix is not added). */
 export const HOME_TITLE = `${BRAND}: Nassau Airport Transfers & Tours`
 
+/** Which tours start at the cruise port as well as at hotels (all but the ride to the dolphins today), in words. */
+function portPickupSentence(): string {
+  const port = singleExperiences.filter(picksUpAtPort).length
+  if (port === singleExperiences.length) return 'Hotel or cruise port pickup.'
+  return port ? `Cruise port pickup on ${port} of them.` : ''
+}
+
 export function homeDescription(): string {
-  return `Private Nassau airport transfers from $${cheapestFare('one_way')} for two, and ${singleExperiences.length} private tours from $${lowestTourPrice()} for your group, with hotel or cruise port pickup. Book online.`
+  // The rides go to the cruise port too; not every tour starts there (portPickupSentence), so the port is the rides'.
+  return `Private Nassau airport transfers from $${cheapestFare('one_way')} for two, to your hotel, villa or the cruise port, and ${singleExperiences.length} private tours from $${lowestTourPrice()} for your group. Book online.`
 }
 
 export const EXPLORE_TITLE = 'Private Nassau Tours & Shore Excursions'
@@ -44,6 +52,7 @@ const KINDS: Array<[tag: string, words: string]> = [
   ['Flamingos', 'the marching flamingos'],
   ['Fish Fry', 'the Fish Fry'],
   ['Private Driver', 'a driver for half a day'],
+  ['Dolphins', 'a ride to the dolphins'],
 ]
 
 /** The kinds of tour on sale, in words ("the Queen's Staircase", "the marching flamingos", ...): /explore's description and its share card. */
@@ -52,8 +61,11 @@ export function tourKinds(): string[] {
 }
 
 export function exploreDescription(): string {
-  const what = `${singleExperiences.length} private Nassau tours from $${lowestTourPrice()} for your group: ${listAnd(tourKinds())}.`
-  return fits([`${what} Hotel or cruise port pickup.`, `${what} Hotel or port pickup.`, what])
+  const kinds = listAnd(tourKinds())
+  const what = `${singleExperiences.length} private Nassau tours from $${lowestTourPrice()} for your group: ${kinds}.`
+  // "per group" says the same in fewer letters, for when the five kinds leave no room for "for your group".
+  const short = `${singleExperiences.length} private Nassau tours from $${lowestTourPrice()} per group: ${kinds}.`
+  return fits([`${what} ${portPickupSentence()}`.trim(), what, short])
 }
 
 export function transfersTitle(): string {
@@ -97,7 +109,8 @@ export function areaPageDescription(area: TransferArea): string {
 
 /** The journal's index: its subject first, the journal's name in its heading (components/BlogIndex). */
 export const BLOG_TITLE = 'Nassau Travel Guides: Airport Rides, Tours, Where to Stay'
-export const BLOG_NAME = 'The MAPL Tours Journal'
+/** The journal's name, the brand in full: the sister site's is "The MAPL Tours Journal" (Dec 20 2026). */
+export const BLOG_NAME = `The ${BRAND} Journal`
 /** The line under the journal's name on its index, in the title's words. */
 export const BLOG_SUBJECT = 'Nassau travel guides: airport rides, tours, where to stay'
 

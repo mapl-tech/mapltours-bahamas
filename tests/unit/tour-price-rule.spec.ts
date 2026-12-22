@@ -53,10 +53,10 @@ describe('tour prices: 15% of the operator’s rate after card fees', () => {
   })
 
   test('every tour, area and party: MAPL keeps 15% of the operator rate, and at most a dollar of rounding over it', () => {
-    // The 3 real tours, each sold from its one region, and the 4 made up above, for parties of 1 to 12.
-    expect(tours.filter((e) => e.id < 900).map((e) => e.id)).toEqual([201, 202, 203])
-    expect(tours).toHaveLength(7)
-    expect(cases).toHaveLength(7 * 12)
+    // The 4 real tours, each sold from its one region, and the 4 made up above, for parties of 1 to 12.
+    expect(tours.filter((e) => e.id < 900).map((e) => e.id)).toEqual([201, 202, 203, 204])
+    expect(tours).toHaveLength(8)
+    expect(cases).toHaveLength(8 * 12)
     for (const { e, zone, n } of cases) {
       const cost = tourOperatorCost(e.pricing, n, zone)
       const price = tourPrice(e.pricing, n, zone)

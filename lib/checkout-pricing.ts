@@ -27,6 +27,7 @@ import { experiences, type Experience , tourPrice, tourOperatorCost, isZonePrice
 import type { TourZone } from './tour-zones'
 import { isTourPaused, pausedServerLine } from './tour-pause'
 import { CONTACT_EMAIL } from '@/lib/region'
+import { airportOrPort, notPickedUpThere, picksUpAtSpot } from './area-pickups'
 
 
 /** Reward discount can never exceed this % of (subtotal + fee + transport),
@@ -65,6 +66,13 @@ export interface PriceOptions {
    * chosen. Only changes the words of the refusal.
    */
   pickupKnown?: boolean
+  /**
+   * Where the guest is picked up, as the booking will store it. Read only to
+   * refuse a tour that does not start there: the airport and the cruise port
+   * are for tours whose own pickup line names them, and the ride to the
+   * dolphins starts at a hotel or villa (lib/area-pickups). Never prices.
+   */
+  pickup?: string | null
 }
 
 export interface PricedLine {
@@ -91,7 +99,7 @@ export interface ServerPricing {
 }
 
 export class PricingError extends Error {
-  readonly code: 'unknown_experience' | 'invalid_travelers' | 'amount_mismatch' | 'pickup_area' | 'paused'
+  readonly code: 'unknown_experience' | 'invalid_travelers' | 'amount_mismatch' | 'pickup_area' | 'pickup_place' | 'paused'
   readonly detail: string
   constructor(code: PricingError['code'], detail: string) {
     super(`${code}: ${detail}`)
@@ -113,6 +121,17 @@ export function priceTourCart(
   const lines: PricedLine[] = []
   let subtotal = 0
   let customerTotal = 0
+  // A tour that does not start at the airport or the port the pickup names
+  // ("Prince George Wharf" and "our cruise ship" are the port): refused first,
+  // over the whole cart, before any row or intent and before any question
+  // about areas, with the words the page and the agent tools give
+  // (lib/area-pickups notPickedUpThere). A paused tour is left to its own
+  // refusal below.
+  const spot = airportOrPort(options.pickup ?? '')
+  const notThere = spot
+    ? items.map((raw) => experiences.find((e) => e.id === raw.id)).find((e) => !!e && !isTourPaused(e.id) && !picksUpAtSpot(e, spot))
+    : undefined
+  if (spot && notThere) throw new PricingError('pickup_place', notPickedUpThere(notThere, spot))
 
   for (const raw of items) {
     const experience = experiences.find((e) => e.id === raw.id)

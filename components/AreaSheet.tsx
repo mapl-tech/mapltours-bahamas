@@ -4,12 +4,25 @@ import { useEffect, useRef } from 'react'
 import { Check } from 'lucide-react'
 import { useAreaAsk, shownPrice } from '@/lib/stay-area'
 import { useCartStore } from '@/lib/cart'
-import { priceUnitLabel } from '@/lib/experiences'
+import { priceUnitLabel, type Experience } from '@/lib/experiences'
+import { pickupPhrase } from '@/lib/tour-facts'
 import { TOUR_ZONES, TOUR_ZONE_LABEL, type TourZone } from '@/lib/tour-zones'
 import { lockScroll } from '@/lib/scroll-lock'
 import { trackTourArea } from '@/lib/analytics'
 import { useI18n } from '@/lib/i18n'
 import { CONTACT_EMAIL } from '@/lib/region'
+
+/**
+ * The line under the sheet's title: the tour, what its price covers and where it picks up, as its own pickup line has it
+ * (lib/tour-facts pickupPhrase). "Nassau Sightseeing Tour, up to 5 people, with hotel or cruise port pickup and
+ * drop-off."; the ride to the dolphins says "hotel or villa pickup", never the cruise port.
+ */
+export function areaSheetLine(exp: Experience, t: (s: string) => string, unit: (label: string) => string): string {
+  return t('{tour}, {unit}, with {pickup} and drop-off.')
+    .replace('{tour}', () => t(exp.title))
+    .replace('{unit}', () => unit(priceUnitLabel(exp.pricing)))
+    .replace('{pickup}', () => t(pickupPhrase(exp)))
+}
 
 /**
  * "Where are you staying?" (lib/stay-area): asked once, when a guest adds a
@@ -30,7 +43,7 @@ export default function AreaSheet() {
   const close = useAreaAsk((s) => s.close)
   const current = useCartStore((s) => s.pickupZone ?? s.stayArea)
   const setStayArea = useCartStore((s) => s.setStayArea)
-  const { t, formatPrice } = useI18n()
+  const { t, unit, formatPrice } = useI18n()
   const ref = useRef<HTMLDialogElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -83,8 +96,6 @@ export default function AreaSheet() {
   }
 
   const exp = ask?.exp ?? null
-  const unit = exp ? priceUnitLabel(exp.pricing) : ''
-  const priceFor = unit === 'per person' ? 'per person' : unit.startsWith('up to') ? `for ${unit}` : unit
 
   return (
     <dialog
@@ -104,7 +115,7 @@ export default function AreaSheet() {
         </button>
       </div>
       <p className="area-sheet-sub" id="area-sheet-sub">
-        {exp ? `${t(exp.title)}, ${priceFor}, with pickup at your hotel or the cruise port and back.` : ''}
+        {exp ? areaSheetLine(exp, t, unit) : ''}
         {/* Opened by Add to Trip: say what the tap does. */}
         {exp && ask?.then ? ` ${t('Tap your area to add it at that price.')}` : ''}
       </p>

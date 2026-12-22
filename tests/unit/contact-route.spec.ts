@@ -391,3 +391,54 @@ describe('contact route', () => {
     expect(await priceReply('Villa 12, St. Albans Drive')).toMatch(/pricing your ride to Villa 12, St\. Albans Drive\./i)
   })
 })
+
+/** "Staying elsewhere?" under a tour's price (components/ElsewhereSheet): the tour, a place, a count, an address. */
+describe('a tour price request', () => {
+  beforeEach(() => { sent.length = 0; net.ip = '203.0.113.9' })
+  const tour = { kind: 'tour_price', tourId: 201, place: 'Valentines Resort, Harbour Island', guests: 4, email: 'ana@example.com', lang: 'es', website: '' }
+
+  test('reaches the team with everything they need to answer, and the guest hears what was asked', async () => {
+    const r = await POST(req(tour))
+    expect(r.status).toBe(200)
+    expect(sent).toHaveLength(2)
+    expect(sent[0].to).toBe('contact@mapltoursbahamas.com')
+    expect(sent[0].subject).toBe('MAPL Tours Bahamas · Contact · Tour price · Nassau Sightseeing Tour · from Valentines Resort, Harbour Island')
+    const team = await teamText(sent[0].react)
+    for (const line of ['Tour: Nassau Sightseeing Tour', 'Pickup from: Valentines Resort, Harbour Island', 'Guests: 4', 'Reads the site in: Spanish', 'ana@example.com', REPLIED]) expect(team).toContain(line)
+    expect(sent[1].to).toBe('ana@example.com')
+    expect(sent[1].subject).toBe('Your tour price is on its way, MAPL Tours Bahamas')
+    const guest = await teamText(sent[1].react)
+    for (const line of ['Nassau Sightseeing Tour', 'Valentines Resort, Harbour Island', 'within 24 hours', 'Nothing has been booked or charged']) expect(guest).toContain(line)
+    expect(guest).toMatch(/Guests\s*4/)
+    // The team's own instructions stay with the team, and no name is guessed from the address.
+    expect(guest).not.toMatch(/how they would reach|cannot pick up|Reads the site in|Thanks, ana/i)
+  })
+
+  test('names only a tour of ours: any other id, or no place, sends nothing', async () => {
+    for (const over of [{ tourId: 9999 }, { tourId: 'x' }, { tourId: undefined }, { place: '' }, { place: ' a ' }, { place: 42 }]) {
+      const r = await POST(req({ ...tour, ...over }))
+      expect(r.status, JSON.stringify(over)).toBe(400)
+    }
+    for (const email of ['', 'ana', 'ana@example']) expect((await POST(req({ ...tour, email }))).status).toBe(400)
+    expect(sent).toHaveLength(0)
+  })
+
+  test('the place is all the visitor typed, so it alone is judged: our own words never pass for theirs', async () => {
+    await POST(req({ ...tour, place: '4021557788' }))
+    expect(sent).toHaveLength(1)
+    expect(sent[0].subject).toContain('[Check: no words]')
+    sent.length = 0
+    // The bot's random strings from a padded address are held, whatever tour they name.
+    expect(await (await POST(req({ ...tour, place: 'jiOuTbHLjwyCPAoQP', email: 'w.iz.imi.ja@gmail.com' }))).json()).toEqual({ ok: true })
+    expect(sent).toHaveLength(0)
+  })
+
+  test('says a place back to the guest only when it reads as one, and a count and a language only when they are', async () => {
+    await POST(req({ ...tour, place: 'Villa Serena www.example.com', guests: 5000, lang: '<b>' }))
+    const guest = await teamText(sent[1].react)
+    expect(guest).not.toContain('example.com')
+    expect(guest).not.toContain('Pickup from')
+    expect(guest).toMatch(/Guests\s*50/)
+    expect(await teamText(sent[0].react)).toContain('Reads the site in: English')
+  })
+})

@@ -1,4 +1,6 @@
 import { describe, test, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
@@ -94,6 +96,34 @@ describe('the queue as it renders', () => {
     expect(t).toMatch(/Refunded \$72\.00 USD/)
     expect(t).toMatch(/Declined Asked for \$120\.00 USD/)
     expect(t).toContain('Reason given Inside the 48 hours.')
+  })
+
+  // It said "Refunded $162" about a refund that had been cut off before any money was sent (Dec 21 2026).
+  test('one that is not finished says so, never "Refunded"', () => {
+    const row = { ...base, id: 'ccccdddd-1111-2222-3333-444444444444', refund_state: 'approved', status: 'refunded', refund_quoted_amount: 72, refund_amount: 72, refund_decided_at: '2099-11-13T15:00:00Z' }
+    const say = (over: Record<string, unknown>) => { const all = text(renderToStaticMarkup(<RefundQueue rows={[{ ...row, ...over }]} />)); return all.slice(all.indexOf('Ana Sample')) }
+    expect(say({ refund_settled_at: null })).toMatch(/Not finished \$72\.00 USD/)
+    expect(say({ refund_settled_at: null })).toContain('It is tried again every fifteen minutes')
+    expect(say({ refund_settled_at: null })).not.toContain('Refunded')
+    // Nor is it counted as money sent back.
+    expect(text(renderToStaticMarkup(<RefundQueue rows={[{ ...row, refund_settled_at: null }]} />))).toContain('Refunded 0 $0.00 USD sent back')
+    // It was counted among the declined ones.
+    expect(text(renderToStaticMarkup(<RefundQueue rows={[{ ...row, refund_settled_at: null }]} />))).toContain('Declined 0 of 1 decided')
+    // The office had said no first, and why; it has been refunded since, so that is no longer the answer.
+    expect(say({ refund_decline_reason: 'Too late to cancel' })).not.toContain('Too late to cancel')
+    expect(say({ refund_settled_at: '2099-11-13T15:00:04Z' })).toMatch(/Refunded \$72\.00 USD/)
+    expect(say({ refund_settled_at: '2099-11-13T15:00:04Z' })).not.toContain('Not finished')
+  })
+
+  test('and it stands above the finished ones, which run from the latest decision back', () => {
+    const row = (first_name: string, over: Record<string, unknown>) => ({ ...base, id: `${first_name.toLowerCase().padEnd(8, '0')}-1111-2222-3333-444444444444`, first_name, refund_state: 'approved', status: 'refunded', refund_quoted_amount: 72, refund_amount: 72, refund_settled_at: '2099-11-20T15:00:00Z', ...over })
+    const all = text(renderToStaticMarkup(<RefundQueue rows={[
+      row('Old', { refund_decided_at: '2099-11-13T15:00:00Z' }), row('Byhand', { refund_requested_at: null, refund_decided_at: '2099-11-15T15:00:00Z' }),
+      row('Stuck', { refund_decided_at: '2099-11-12T15:00:00Z', refund_settled_at: null }), row('New', { refund_decided_at: '2099-11-19T15:00:00Z' }),
+    ]} />))
+    expect(['Stuck', 'New', 'Byhand', 'Old'].map((n) => all.indexOf(`${n} Sample`))).toEqual(['Stuck', 'New', 'Byhand', 'Old'].map((n) => all.indexOf(`${n} Sample`)).sort((a, b) => a - b))
+    // The page asks for the requests first: with no time to sort by, refunds made by hand at Stripe came before them all.
+    expect(readFileSync(join(process.cwd(), 'app/admin/refunds/page.tsx'), 'utf8')).toContain("nullsFirst: false")
   })
 
   test('a request with no stored amount cannot be approved here, only declined', () => {

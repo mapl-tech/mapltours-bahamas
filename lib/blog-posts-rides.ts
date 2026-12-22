@@ -42,8 +42,8 @@ const SAME_IN_AN_AREA = AREAS.every((a) => sameFareThere(a)) ? ', and it is the 
 
 const PARTIES = Array.from({ length: MAX_TRANSFER_PASSENGERS - INCLUDED_PASSENGERS + 1 }, (_, i) => INCLUDED_PASSENGERS + i)
 
-const CAR_SEATS = 'Traveling with a baby or young children? Tell us each child\'s age and weight at checkout and we will confirm a seat with your driver by email before the ride.'
-const BAGS_LINE = `A suitcase and a carry-on each are included; your driver charges ${BAGS.extra} for each extra piece and ${BAGS.golf} for a golf bag, paid on the day.`
+const CAR_SEATS = 'Traveling with a baby or young children? Tell us each child\'s age and weight at checkout and we will confirm by email, before the ride, whether your driver can bring the right seat.'
+const BAGS_LINE = `Two carry-on pieces each are included; your driver charges ${BAGS.extra} for each piece beyond that and ${BAGS.golf} for a golf bag, paid on the day.`
 const TIP = 'A tip is up to you. Around 15% is usual in Nassau, in a taxi or with us.'
 
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -360,7 +360,7 @@ const CRUISE_PORT = guide('cruisePort', {
       items: [
         {
           q: 'How much is a taxi from Nassau airport to the cruise port for four people?',
-          a: `${usd(taxiFromAirport('cruise-port', 4))} by law. Our private ride is ${blogRide('cruise-port', 'one_way', 4)} for four. Either way a suitcase and a carry-on each are included.`,
+          a: `${usd(taxiFromAirport('cruise-port', 4))} by law. Our private ride is ${blogRide('cruise-port', 'one_way', 4)} for four. Either way two carry-on pieces each are included.`,
         },
         {
           q: 'Is there a shuttle between the airport and the port?',

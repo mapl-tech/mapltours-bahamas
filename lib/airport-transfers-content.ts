@@ -10,6 +10,16 @@ import { airportLabel, HOME_AIRPORT } from './airports'
 import { CONTACT_EMAIL } from './region'
 import { ADMIN_CHARGE_PERCENT } from './refund-pricing'
 
+/**
+ * Bags, as our partner's page gives them (docs/partners/jermaine-site.json `luggage`, held to it by jermaine-sheet.spec):
+ * two carry-on pieces per guest included, then a set fee for each piece beyond that and for a golf bag, paid to the
+ * driver on the day. Typed here, not imported: the partner's record names him, and this file ships to the browser.
+ */
+export const BAG_FEES = { includedPieces: 2, eachExtraPiece: 2, golfBag: 1.75 } as const
+const bagUsd = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`)
+/** "Two carry-on pieces per guest are included. Each piece beyond that is $2, and a golf bag $1.75, paid to your driver on the day." */
+export const BAGS_SENTENCE = `Two carry-on pieces per guest are included. Each piece beyond that is ${bagUsd(BAG_FEES.eachExtraPiece)}, and a golf bag ${bagUsd(BAG_FEES.golfBag)}, paid to your driver on the day.`
+
 const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 /**
@@ -60,11 +70,14 @@ export const TRANSFER_FAQS: TransferFaq[] = [
   },
   {
     q: 'How much luggage can we bring?',
-    a: 'A suitcase and a carry-on each are included. Your driver charges $2 for each extra piece and $1.75 for a golf bag, paid to them on the day. Bringing more than usual? Say so under "Anything we should know?" at checkout, so the vehicle fits.',
+    // His words: two carry-on pieces, then a fee a piece (a suitcase is a piece beyond them). Not "a suitcase and a
+    // carry-on each", which neither he nor the government's rule (two pieces of hand baggage) says.
+    a: `${BAGS_SENTENCE} Bringing more than usual? Say so under "Anything we should know?" at checkout, so the vehicle fits.`,
   },
   {
     q: 'We are traveling with a baby or young children. Do you have car seats?',
-    a: 'Tell us each child\'s age and weight under "Anything we should know?" at checkout, and we will confirm the right seat with your driver by email before your ride. Children under three travel free, so leave them out of the passenger count.',
+    // Not a promise of a seat: nobody has confirmed the drivers carry them (docs/partners/jermaine-site.json questions).
+    a: 'Tell us each child\'s age and weight under "Anything we should know?" at checkout, and we will confirm by email, before your ride, whether your driver can bring the right seat. Children under three travel free, so leave them out of the passenger count.',
   },
   {
     q: 'Who drives us?',

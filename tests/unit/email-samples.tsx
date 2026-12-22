@@ -29,6 +29,7 @@ import RefundRequested from '@/emails/RefundRequested'
 import ReviewRequest from '@/emails/ReviewRequest'
 import RewardUnlocked from '@/emails/RewardUnlocked'
 import TourPaid from '@/emails/TourPaid'
+import TourPriceRequestReply from '@/emails/TourPriceRequestReply'
 import TourUpsell from '@/emails/TourUpsell'
 import TransferConfirmed from '@/emails/TransferConfirmed'
 import TransferDayOf from '@/emails/TransferDayOf'
@@ -202,6 +203,7 @@ export const EMAIL_SAMPLES: EmailSample[] = [
   // Writing to us.
   s('ContactAutoReply', '', createElement(ContactAutoReply, { firstName: 'Sarah' })),
   s('PriceRequestAutoReply', '', createElement(PriceRequestAutoReply, { hotel: 'Villa Serena, Love Beach', tripType: 'round_trip', passengers: 5 })),
+  s('TourPriceRequestReply', '', createElement(TourPriceRequestReply, { tour: tour(201).title, place: 'Valentines Resort, Harbour Island', guests: 4 })),
   s('ContactMessage', '', createElement(ContactMessage, { name: 'Sarah Lee', email: 'sarah@example.com', subject: 'Question', message: 'Do you pick up at the cruise port?\nWe are four.', submittedAt: '2026-12-20T17:00:00Z', origin: SITE_ORIGIN, autoReply: true }), true),
   // Clips and comments.
   s('VideoSubmitted', '', createElement(VideoSubmitted, { firstName: 'Nina', experienceTitle: tour(202).title, experienceId: 202 })),

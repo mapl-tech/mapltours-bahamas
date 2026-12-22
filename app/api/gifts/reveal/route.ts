@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { activateGiftCard } from '@/lib/gift-activation'
 import { rateLimit, getIp } from '@/lib/rate-limit'
 import { requestHoldsSecret } from '@/lib/confirm-proof-server'
+import { readTwice } from '@/lib/read-twice'
 import { isGiftPaymentKind } from '@/lib/gift-cards'
 import { isUuid } from '@/lib/uuid'
 import { CONTACT_EMAIL } from '@/lib/region'
@@ -128,12 +129,17 @@ export async function POST(req: NextRequest) {
   }
 
   const supabase = createServiceClient()
-  const { data: card } = await supabase
+  const { data: card, error: cardErr } = await readTwice(() => supabase
     .from('gift_cards')
     .select('code, initial_amount, balance, currency, status, recipient_email, expires_at, delivered_at')
     .eq('id', giftId)
-    .maybeSingle()
+    .maybeSingle())
 
+  // They have paid, and "we could not find that gift card" is not what that means.
+  if (cardErr) {
+    console.error('[gift-reveal] a card that is paid for could not be read', giftId, cardErr.message)
+    return NextResponse.json({ error: `Your payment went through, and the gift card is on its way by email. We cannot show its code here just now. If it does not arrive, write to ${CONTACT_EMAIL}.` }, { status: 503 })
+  }
   if (!card) {
     return NextResponse.json({ error: 'We could not find that gift card.' }, { status: 404 })
   }

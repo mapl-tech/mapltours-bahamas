@@ -327,7 +327,6 @@ const reviewCta: React.CSSProperties = {
   ...s.cta,
   padding: '16px 30px',
   fontSize: 15,
-  color: '#FFFFFF',
 }
 
 const micro: React.CSSProperties = {

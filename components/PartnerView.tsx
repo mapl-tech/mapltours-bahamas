@@ -249,10 +249,7 @@ export default function PartnerView({ experienceCount, referral }: {
           fill priority sizes="100vw"
           style={{ objectFit: 'cover', objectPosition: SITE_IMAGE_POSITION.partner }}
         />
-        <div style={{
-          position: 'absolute', inset: 0,
-          background: 'linear-gradient(0deg, rgba(23,22,20,0.88) 0%, rgba(23,22,20,0.45) 55%, rgba(23,22,20,0.30) 100%)',
-        }} />
+        <div className="partner-shade" />
         <div style={{
           position: 'absolute', top: 0, left: 0, right: 0, height: 1,
           background: 'rgba(255,255,255,0.14)',
@@ -307,8 +304,7 @@ export default function PartnerView({ experienceCount, referral }: {
             fontFamily: 'var(--font-dm-sans)', fontSize: 16.5,
             lineHeight: 1.8, color: 'var(--text-secondary)', marginBottom: 18,
           }}>
-            {BRAND} is the sister of MAPL Tours Jamaica and MAPL Tours Dominican
-            Republic. {spell(experienceCount)} tours sit on the site today, beside private airport
+            {BRAND} is the sister of MAPL Tours Jamaica. {spell(experienceCount)} tours sit on the site today, beside private airport
             rides, all run by one licensed local operator in Nassau. On every booking, our name is on the
             confirmation, and the guest&rsquo;s questions come to us before and after the day.
           </p>

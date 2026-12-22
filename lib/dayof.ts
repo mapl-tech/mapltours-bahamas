@@ -2,6 +2,8 @@ import { airportLine, airportOf } from './airports'
 import { endWord } from './airport-transfers'
 import { BRAND, CONTACT_EMAIL } from './region'
 import { sendEmail, opsBcc } from '@/lib/email/send'
+import { REPEAT_IS_SAFE_MS, STILL_SENDING_MS } from '@/lib/email/claim'
+import { CONFIRMATION_SEND } from '@/lib/email/confirmation-send'
 import { sendToParty } from '@/lib/travel-party-server'
 import { bookerName } from '@/lib/travel-party'
 import TransferDayOf from '@/emails/TransferDayOf'
@@ -93,6 +95,37 @@ export function blockedReason(b: Bk, leg: Leg, opts: { ignoreStamp?: boolean } =
   return null
 }
 
+/** What one ride's day-of email is called, by Resend and by the proof that it went (lib/email/send `dedupe`). */
+export const dayOfEmailName = (bookingId: string, leg: Leg) => `dayof/${bookingId}/${leg}`
+
+/**
+ * The day-of emails marked as sent with nothing to show that they went, by name.
+ *
+ * The mark goes on before the send, so a run cut off between the two, or one whose mark was made and whose answer was
+ * lost, left the guest never told who drives them while the desk said "✓ Day-of email sent" (Dec 21 2026). The rule and
+ * the times are lib/email/claim's, for a mark kept in the dispatch notes. A list that cannot be read finds none: the next
+ * run is an hour away.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function unprovenDayOf(svc: any, rows: Bk[], nowMs: number): Promise<Set<string>> {
+  const doubtful = rows.flatMap((b) => (['arrival', 'departure'] as Leg[]).flatMap((leg) => {
+    const stamp = (b.dispatch ?? {})[stampKey(leg)]
+    const age = typeof stamp === 'string' ? nowMs - Date.parse(stamp) : NaN
+    // The office's own resend goes by a name with its time on it (sendDayOf).
+    return age > STILL_SENDING_MS && age < REPEAT_IS_SAFE_MS ? [{ name: dayOfEmailName(b.id, leg), either: [dayOfEmailName(b.id, leg), `${dayOfEmailName(b.id, leg)}/${stamp}`] }] : []
+  }))
+  const proven = new Set<string>()
+  for (let i = 0; i < doubtful.length; i += 40) {
+    const { data, error } = await svc.from('sent_emails').select('name').in('name', doubtful.slice(i, i + 40).flatMap((d) => d.either))
+    if (error) {
+      console.error('[dayof] the record of sent emails could not be read, so nothing is sent again', error.message)
+      return new Set()
+    }
+    for (const row of (data ?? []) as { name: string }[]) proven.add(row.name)
+  }
+  return new Set(doubtful.filter((d) => !d.either.some((n) => proven.has(n))).map((d) => d.name))
+}
+
 export interface DayOfResult {
   ok: boolean
   bookingId: string
@@ -116,7 +149,13 @@ export interface DayOfResult {
  * failed list, a 502 from the console route) and logs CRITICAL.
  *
  * `force` bypasses ONLY the already-sent stamp, for the operator resending to
- * a guest who lost the mail. It never bypasses the wait for a driver.
+ * a guest who lost the mail. It never bypasses the wait for a driver. That one
+ * is a second delivery on purpose, so it goes by a name of its own: Resend
+ * drops a repeat of the same email for a day.
+ *
+ * `unproven` bypasses the same stamp for the hourly job, when nothing shows
+ * that the email it speaks of ever went (unprovenDayOf). It goes by the first
+ * one's name, so if that one did go after all, this is dropped.
  *
  * An email that went before anybody was named records that beside its stamp
  * (dayOfNoDriverKey), so nothing later takes the guest as told who is coming:
@@ -128,11 +167,12 @@ export async function sendDayOf(
   svc: any,
   b: Bk,
   leg: Leg,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; unproven?: boolean } = {},
 ): Promise<DayOfResult> {
   const base = { bookingId: b.id as string, leg }
   const reason = blockedReason(b, leg)
-  if (reason && !(opts.force && reason === 'already sent')) {
+  const over = !!opts.force || !!opts.unproven
+  if (reason && !(over && reason === 'already sent')) {
     return { ...base, ok: false, skipped: reason }
   }
 
@@ -156,13 +196,24 @@ export async function sendDayOf(
   // Claim first, and only if nobody else holds it. merge_dispatch is an
   // atomic jsonb merge in one statement, so this can never erase keys a
   // concurrent writer (console step ticks, payment records) is setting.
-  const { data: claimed } = await svc.rpc('merge_dispatch', {
+  const claim = () => svc.rpc('merge_dispatch', {
     p_booking_id: b.id,
     p_patch: { [key]: claimedAt },
-    p_only_if_absent: opts.force ? null : key,
+    p_only_if_absent: over ? null : key,
   })
-  if (!opts.force && (!claimed || claimed.length === 0)) {
-    return { ...base, ok: false, skipped: 'already sent' }
+  let got = await claim()
+  // No answer, and the mark may be made all the same. Asked once more it is
+  // made now or found there, and one carrying this attempt's own time is this
+  // attempt's. Read as somebody else's, nobody sent the email and everything
+  // said it had gone.
+  const lost = !!got.error
+  if (lost) got = await claim()
+  if (got.error) {
+    return { ...base, ok: false, error: `could not be marked (${got.error.message ?? got.error}); the next run tries again` }
+  }
+  if (!over && !got.data?.length) {
+    const held = lost ? await svc.from('bookings').select('dispatch').eq('id', b.id).maybeSingle() : null
+    if (held?.data?.dispatch?.[key] !== claimedAt) return { ...base, ok: false, skipped: 'already sent' }
   }
 
   // Undo this attempt's claim on every exit that did not send, so the stamp
@@ -323,6 +374,9 @@ export async function sendDayOf(
     subject,
     react: TransferDayOf(dayOfProps),
     tags: [{ name: 'type', value: 'transfer_dayof' }],
+    // Bounded, and known by name: one that was only slow is not sent twice.
+    ...CONFIRMATION_SEND,
+    dedupe: opts.force ? `${dayOfEmailName(b.id, leg)}/${claimedAt}` : dayOfEmailName(b.id, leg),
   })
 
   if (!res?.ok) {

@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { normalizeGiftCode, applyGiftCard, classifyGiftBackendError, giftBackendMessage } from '@/lib/gift-cards'
 import { rateLimit, getIp } from '@/lib/rate-limit'
 import { releaseStaleGiftClaims, STALE_RESERVATION_MINUTES } from '@/lib/gift-redemption'
+import { readTwice } from '@/lib/read-twice'
 import { CONTACT_EMAIL } from '@/lib/region'
 
 /**
@@ -64,21 +65,24 @@ export async function POST(req: Request) {
 
   const supabase = createServiceClient()
   const CARD = 'id, code, status, balance, currency, expires_at'
-  const first = await supabase
+  const first = await readTwice(() => supabase
     .from('gift_cards')
     .select(CARD)
     .eq('code', code)
-    .maybeSingle()
+    .maybeSingle())
   const error = first.error
   let data = first.data
+  /** All of the card's value is accounted for: none may still be held by a checkout that could not be asked about. */
+  let swept = true
 
   // Value held by a checkout that was never paid for comes back before the
   // card is judged (see the note at the top). Best-effort inside the sweep;
   // the row is read again afterwards because the sweep may have restored the
   // very balance being asked about.
   if (!error && data?.id) {
-    await releaseStaleGiftClaims(supabase, data.id as string)
-    const again = await supabase.from('gift_cards').select(CARD).eq('id', data.id).maybeSingle()
+    swept = await releaseStaleGiftClaims(supabase, data.id as string)
+    const again = await readTwice(() => supabase.from('gift_cards').select(CARD).eq('id', first.data!.id).maybeSingle())
+    if (again.error) swept = false
     if (!again.error && again.data) data = again.data
   }
 
@@ -95,6 +99,7 @@ export async function POST(req: Request) {
   // the caller only needs to know whether it is spendable and for how much.
   const check = applyGiftCard(data ?? null, Number.MAX_SAFE_INTEGER)
   if (!check.applicable) {
+    if (!swept) return NextResponse.json({ valid: false, message: 'We could not check that code just now. Please try again in a moment.' }, { status: 503 })
     return NextResponse.json({ valid: false, message: UNUSABLE })
   }
 

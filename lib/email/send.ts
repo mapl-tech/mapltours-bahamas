@@ -112,6 +112,10 @@ export interface SendEmailInput {
    * new send. (A bare key reused with different content is refused by Resend,
    * which would hold a changed confirmation back for a day.)
    * Ignored when `idempotencyKey` is given.
+   *
+   * Once Resend has the email, its number for it is written down under this
+   * name (`sent_emails`, migration 049): the proof that an email marked as sent
+   * really went (lib/email/claim whatBecameOf).
    */
   dedupe?: string
   /**
@@ -131,6 +135,20 @@ export interface SendEmailResult {
 }
 
 const TIMED_OUT = Symbol('timed out')
+
+/**
+ * Write down that a named email went. Never fails the send, which has happened: with no record the job that finishes
+ * things asks Resend for the same email once more, is answered with this one, and writes it then.
+ */
+export async function recordSent(name: string, id: string | undefined): Promise<void> {
+  try {
+    const { createServiceClient } = await import('@/lib/supabase/service')
+    const { error } = await createServiceClient().from('sent_emails').upsert({ name, email_id: id ?? null }, { onConflict: 'name', ignoreDuplicates: true })
+    if (error) console.warn('[email] sent, but not written down', { name, error: error.message })
+  } catch (err) {
+    console.warn('[email] sent, but not written down', { name, error: err instanceof Error ? err.message : String(err) })
+  }
+}
 
 /**
  * An email as its HTML and its plain text. React writes a template in fixed blocks and leaves zero bytes at the end of
@@ -206,6 +224,7 @@ export async function sendEmail({
       console.error('[email] send failed', { subject, to, error })
       return { ok: false, error: error.message }
     }
+    if (dedupe) await recordSent(dedupe, data?.id)
     return { ok: true, id: data?.id }
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'unknown error'

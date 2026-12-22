@@ -12,8 +12,9 @@ import { CONTACT_EMAIL } from '../../lib/region'
  * sister's places, people, partners, airports, currency, domain, phone numbers and the sample drivers of its forms.
  *
  * Three kinds of mention may stay, pinned by count so a new one fails and a cleared one must be taken off the list:
- *  - the sister brands by name, where a page says whose sister this is ("the sister of MAPL Tours Jamaica and MAPL Tours
- *    Dominican Republic"), and their addresses beside them in llms.txt;
+ *  - the sister brand by name, where a page says whose sister this is ("the sister of MAPL Tours Jamaica"), and its
+ *    address beside it in llms.txt. The Dominican Republic's is named nowhere (the owner, Dec 20 2026: "Replace all
+ *    references of DR");
  *  - the legal pages, which say where the company is registered and whose law applies: the owner's words alone;
  *  - the names of places we do not drive to, in the list that keeps a hotel of the same brand here from being offered
  *    for one there.
@@ -46,11 +47,11 @@ const hitsIn = (text: string) => [...Array.from(text.matchAll(ANY_CASE), (m) => 
 const SISTER = 'the sister brands by name, where the page says whose sister this is'
 const LEGAL = 'legal text: where the company is registered and whose law applies, the owner\'s words alone'
 const EXCEPTIONS: Record<string, { count: number; why: string }> = {
-  'app/about/page.tsx': { count: 2, why: SISTER },
-  'app/careers/page.tsx': { count: 2, why: SISTER },
-  'app/press/page.tsx': { count: 4, why: SISTER },
-  'components/PartnerView.tsx': { count: 2, why: SISTER },
-  'app/llms.txt/route.ts': { count: 4, why: `${SISTER}, with their addresses` },
+  'app/about/page.tsx': { count: 1, why: SISTER },
+  'app/careers/page.tsx': { count: 1, why: SISTER },
+  'app/press/page.tsx': { count: 2, why: SISTER },
+  'components/PartnerView.tsx': { count: 1, why: SISTER },
+  'app/llms.txt/route.ts': { count: 2, why: `${SISTER}, with its address` },
   'app/terms/page.tsx': { count: 3, why: LEGAL },
   'app/privacy/page.tsx': { count: 1, why: LEGAL },
   'components/checkout/LegalModal.tsx': { count: 7, why: LEGAL },
@@ -98,10 +99,19 @@ describe('no sister site\'s copy ships here', () => {
       if (!e.why.startsWith(SISTER)) continue
       // Wrapped lines and JSX read as the sentence a guest reads.
       const words = copyOf(path.join(ROOT, f)).replace(/\s+/g, ' ')
-      const named = words.replace(/MAPL Tours Jamaica(?: \(mapltours\.com\))?|MAPL Tours Dominican Republic(?: \(mapltoursdr\.com\))?/g, '')
+      const named = words.replace(/MAPL Tours Jamaica(?: \(mapltours\.com\))?/g, '')
       expect(hitsIn(named), `${f} names a sister some other way`).toEqual([])
-      expect(words, f).toMatch(/MAPL Tours Jamaica[\s\S]{0,40}MAPL Tours Dominican Republic/)
+      expect(words, f).toMatch(/MAPL Tours Jamaica/)
     }
+  })
+
+  test('the Dominican Republic is named nowhere that ships, but in the words that keep its resorts out of our search', () => {
+    // The owner, Dec 20 2026: "Replace all references of DR". The sister line names Jamaica's site alone; Bávaro stays
+    // among the places a brand we drive to has another resort, so "Riu Palace Bavaro" is never offered as Nassau's Riu.
+    const dominican = new RegExp([...DOMINICAN, 'Dominican Airport Transfers'].join('|'), 'i')
+    const codes = /^(POP|STI|SDQ|PUJ|DOP|RD\$)$/
+    const named = Object.entries(found).flatMap(([f, hits]) => hits.filter((h) => dominican.test(h) || codes.test(h)).map((h) => `${f}: ${h}`))
+    expect(named).toEqual(['lib/airport-transfers.ts: bavaro'])
   })
 
   test('the scan sees what it should, and reads past what is no sister\'s', () => {

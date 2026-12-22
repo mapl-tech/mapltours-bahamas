@@ -5,6 +5,7 @@ import Link from 'next/link'
 import Footer from '@/components/Footer'
 import { BRAND, COUNTRY, COUNTRY_CODE, HOME_CITY, SITE_ORIGIN } from '@/lib/region'
 import { pageMetadata } from '@/lib/page-metadata'
+import { BLOG_NAME } from '@/lib/seo-copy'
 import { blogCard, shareImage } from '@/lib/og/card-data'
 import { ORGANIZATION_ID } from '@/lib/structured-data'
 import { getDestination, getTransferPrice, INCLUDED_WORDS } from '@/lib/airport-transfers'
@@ -12,7 +13,7 @@ import { AIRPORTS } from '@/lib/airports'
 import { extraGuestLine } from '@/lib/transfer-areas'
 import { minutes, sameFareThere, wordCount } from '@/lib/blog-words'
 import { CANCELLATION_SUMMARY } from '@/lib/refund-pricing'
-import { hoursWords, priceRuleLines, tourPath, tourPriceFacts } from '@/lib/tour-facts'
+import { extraTourGuestSentence, hoursWords, picksUpAtPort, priceRuleLines, tourPath, tourPriceFacts } from '@/lib/tour-facts'
 import {
   BLOG_POSTS,
   BLOG_ROUTE_CARDS,
@@ -22,6 +23,7 @@ import {
   formatPostDate,
   type BlogBlock,
   type BlogPost,
+  postInstantIso,
 } from '@/lib/blog'
 import Arrow from '@/components/ui/Arrow'
 import { experiences } from '@/lib/experiences'
@@ -40,8 +42,8 @@ function ArticleJsonLd({ post }: { post: BlogPost }) {
     wordCount: wordCount(post.body),
     // Absolute: a crawler reading the JSON-LD alone has no page to resolve a path against.
     image: [new URL(post.image, SITE_URL).toString()],
-    datePublished: post.publishedAt,
-    dateModified: post.updatedAt ?? post.publishedAt,
+    datePublished: postInstantIso(post.publishedAt),
+    dateModified: postInstantIso(post.updatedAt ?? post.publishedAt),
     inLanguage: 'en-US',
     // The byline is the brand itself (lib/blog-author), so it is an Organization; a named writer would be a Person.
     author: post.author.name === BRAND
@@ -69,7 +71,7 @@ function ArticleJsonLd({ post }: { post: BlogPost }) {
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL },
-      { '@type': 'ListItem', position: 2, name: 'The MAPL Tours Journal', item: `${SITE_URL}/blog` },
+      { '@type': 'ListItem', position: 2, name: BLOG_NAME, item: `${SITE_URL}/blog` },
       { '@type': 'ListItem', position: 3, name: post.title, item: url },
     ],
   }
@@ -124,8 +126,8 @@ export function generateMetadata({
       image: shareImage(blogCard(post)),
       type: 'article',
       article: {
-        publishedTime: post.publishedAt,
-        modifiedTime: post.updatedAt ?? post.publishedAt,
+        publishedTime: postInstantIso(post.publishedAt),
+        modifiedTime: postInstantIso(post.updatedAt ?? post.publishedAt),
         section: post.category,
         authors: [post.author.name],
       },
@@ -674,8 +676,13 @@ function tourCard(slug: string): Card | null {
     title: exp.title,
     price: <><strong>{tourPriceFacts(exp).short}</strong>, {hoursWords(exp)}</>,
     lines: [
+      // What the price covers, then what each guest after that adds (lib/tour-facts: the figure, never "a little").
       ...priceRuleLines(exp),
-      `Private: just your group, with your own driver. Pickup at your hotel, ${AIRPORTS.NAS.short} or the cruise port, and back.`,
+      ...(extraTourGuestSentence(exp) ? [extraTourGuestSentence(exp)!] : []),
+      // The pickup the tour really has: the ride to the dolphins starts at a hotel or villa only.
+      picksUpAtPort(exp)
+        ? `Private: just your group, with your own driver. Pickup at your hotel, ${AIRPORTS.NAS.short} or the cruise port, and back.`
+        : 'Private: just your group, with your own driver. Pickup at your hotel or villa, and back.',
     ],
     href: tourPath(exp),
     action: 'See the tour and book',
@@ -764,7 +771,7 @@ export default function BlogPostPage({
                 color: 'var(--text-primary)',
               }}
             >
-              <Arrow dir="left" place="before" />The MAPL Tours Journal
+              <Arrow dir="left" place="before" />{BLOG_NAME}
             </Link>
             <Kicker>
               {post.category} · {formatPostDate(post.publishedAt)}

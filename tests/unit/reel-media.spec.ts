@@ -26,9 +26,11 @@ const FILM = { youtubeId: 'MadeUpFilm1', youtubeStart: 7, youtubeEnd: undefined 
 
 describe("the reel: the tour's own clip, else its film, else its photo", () => {
   test('every tour plays a clip of its own at once, and none plays a film (with the films)', () => {
-    expect(experiences.map((e) => e.id)).toEqual([201, 202, 203])
+    expect(experiences.map((e) => e.id)).toEqual([201, 202, 203, 204])
     expect(experiences.filter((e) => e.youtubeId)).toEqual([])
-    expect(experiences.filter((e) => e.video).map((e) => e.id)).toEqual([201, 202, 203])
+    // The ride to the dolphins (204) too, since Dec 20 2026: a take of Blue Lagoon Island's dolphins from a guest's
+    // film (owner: "find a video for the dolphine tour from youtube, we will ask for permission").
+    expect(experiences.filter((e) => e.video).map((e) => e.id)).toEqual([201, 202, 203, 204])
     for (const e of experiences) {
       // Of the tour itself, never stock of the activity somewhere else: the reel opens on the clip's own first frame.
       expect(e.genericClip, e.title).toBeFalsy()

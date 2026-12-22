@@ -190,8 +190,32 @@ export function areaFareSentence(area: Pick<TransferArea, 'slug'>): string {
 }
 
 /** "Each extra guest adds $4 to $6, up to 7 in all.": what a bigger party pays, one way, from the card. */
-export const extraGuestLine = (tripType: 'one_way' | 'round_trip' = 'one_way') =>
-  `Each extra guest adds ${extraGuestWords(tripType)}${tripType === 'round_trip' ? ' to a round trip' : ''}, up to ${MAX_TRANSFER_PASSENGERS} in all.`
+/**
+ * What an extra guest adds, said for the trip it follows. Every use follows a one-way and a round-trip price, so by
+ * default both: a bare "$4 to $6" after "$120 round trip" was read as what a third guest adds to the round trip, which is
+ * $9 to $11 (an AI-engine audit, Dec 20 2026).
+ */
+export const extraGuestLine = (tripType: 'one_way' | 'round_trip' | 'both' = 'both') =>
+  tripType === 'both'
+    ? `Each extra guest adds ${extraGuestWords('one_way')} one way or ${extraGuestWords('round_trip')} to a round trip, up to ${MAX_TRANSFER_PASSENGERS} in all.`
+    : `Each extra guest adds ${extraGuestWords(tripType)} ${tripType === 'round_trip' ? 'to a round trip' : 'one way'}, up to ${MAX_TRANSFER_PASSENGERS} in all.`
+
+/**
+ * What each extra guest adds to one place's fare, worked from the prices checkout charges: "$4", or "$5 to $6" where
+ * rounding makes the step vary. A ride's own figure, for its page and its offer; extraGuestWords gives the whole card's.
+ */
+export function placeExtraGuestWords(destinationId: string, tripType: 'one_way' | 'round_trip'): string | null {
+  const at = (n: number) => getTransferPrice(destinationId, tripType, n)
+  const steps: number[] = []
+  for (let n = INCLUDED_PASSENGERS + 1; n <= MAX_TRANSFER_PASSENGERS; n++) {
+    const [a, b] = [at(n), at(n - 1)]
+    if (a == null || b == null) return null
+    steps.push(a - b)
+  }
+  if (!steps.length) return null
+  const [lo, hi] = [Math.min(...steps), Math.max(...steps)]
+  return lo === hi ? `$${lo}` : `$${lo} to $${hi}`
+}
 
 /** The price for each party size one way and round trip, for a table: from the fare's own party up to the largest. */
 export function partyFares(destinationId: string): { guests: string; oneWay: number; roundTrip: number }[] {
@@ -236,6 +260,10 @@ export const AREA_GENERAL_FAQS = [
   'What does the price cover?',
   'What happens if my flight is delayed?',
   'How do I find my driver at the airport?',
+  // What a family asks next, answered in the rides page's own words (an AI-engine audit, Dec 20 2026: the area pages
+  // left them to /transfers).
+  'How much luggage can we bring?',
+  'We are traveling with a baby or young children. Do you have car seats?',
   'How do we set the pickup for our flight home?',
   'What is your cancellation policy?',
 ]

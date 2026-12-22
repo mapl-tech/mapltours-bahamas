@@ -374,6 +374,8 @@ export interface CheckoutAnswer {
   bookingId: string | null
   /** True only for an intent the same order may reuse without another POST. */
   reusable: boolean
+  /** True when it is a page to go to: paid for already, or by its gift card. */
+  settled: boolean
   /** The gift card code was refused: take it off the page. */
   dropGift: boolean
   /** The coupon code was refused: take it off the page. */
@@ -416,6 +418,7 @@ export function readCheckoutAnswer(
   const answer: Omit<CheckoutAnswer, 'result'> = {
     bookingId: issuedBookingId(d),
     reusable: false,
+    settled: false,
     dropGift: false,
     dropCoupon: false,
     codeError: null,
@@ -437,8 +440,9 @@ export function readCheckoutAnswer(
   }
 
   const confirm = `${opts.confirmPath}?booking_id=${encodeURIComponent(String(d.bookingId ?? ''))}`
-  if (d.alreadyPaid) return { ...answer, result: { navigate: confirm } }
-  if (d.fullyCoveredByGift) return { ...answer, giftAmount: num(d.giftAmount), result: { navigate: confirm } }
+  // Paid for by an earlier request, whatever the order says now: the page says so (components/checkout/AlreadyPaidNote).
+  if (d.alreadyPaid) return { ...answer, settled: true, result: { navigate: `${confirm}&already=1` } }
+  if (d.fullyCoveredByGift) return { ...answer, settled: true, giftAmount: num(d.giftAmount), result: { navigate: confirm } }
   if (typeof d.clientSecret !== 'string') return { ...answer, result: { error: PAYMENT_NOT_SET_UP } }
 
   const amountDue = num(d.amountDue)

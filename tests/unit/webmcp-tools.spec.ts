@@ -10,6 +10,7 @@ import { experiences, getSlug, tourPrice, perTravelerPrice, zoneSells, zonesSold
 import { MIN_PICKUP_LEAD_MIN } from '../../lib/booking-window'
 import { useCartStore } from '../../lib/cart'
 import { isTourPaused } from '../../lib/tour-pause'
+import { cruiseLine, picksUpAtAirport, picksUpAtPort } from '../../lib/tour-facts'
 import type { TourZone } from '../../lib/tour-zones'
 
 /*
@@ -146,8 +147,8 @@ describe('WebMCP tool set', () => {
       if (t.name.startsWith('start_')) expect(t.annotations.consequentialHint).toBe(true)
       else expect(t.annotations.readOnlyHint).toBe(true)
     }
-    // However long the catalogue grows (14 tours here), the list tool names three of them and counts the rest.
-    expect(tools.find((t) => t.name === 'list_tours')!.description).toContain('Nassau Sightseeing Tour, Nassau Tour with Flamingos & Fish Fry, Private Driver for Half a Day and 11 more.')
+    // However long the catalogue grows (15 tours here), the list tool names three of them and counts the rest.
+    expect(tools.find((t) => t.name === 'list_tours')!.description).toContain('Nassau Sightseeing Tour, Nassau Tour with Flamingos & Fish Fry, Private Driver for Half a Day and 12 more.')
   })
 
   test('no tool or field description names a sister site, its places, or anything this site does not sell or promise', () => {
@@ -211,8 +212,20 @@ describe('WebMCP tool set', () => {
     const { t } = tool('find_transfer_destination')
     // With or without its accents, and before any look-alike hotel the typo-tolerant search finds: Sandals Emerald Bay
     // is on Exuma, not Sandals Bahamas Nassau, and "Harbour Island" is not Harborside Resort, whichever way it is spelled.
-    for (const query of ['Exuma', 'Great Exuma', 'Sandals Emerald Bay, Great Exuma', 'Sandals Exuma', 'Eleuthera', 'Harbour Island', 'Harbor Island', 'Pink Sands, Harbour Island', 'Pink Sands, Harbor Island', 'Marsh Harbor', 'Grand Bahama', 'Freeport', 'Bimini', 'Ábaco', 'Andros', 'Rose Island', 'Blue Lagoon Island', 'Salt Cay', 'Balmoral Island']) {
+    for (const query of ['Exuma', 'Great Exuma', 'Sandals Emerald Bay, Great Exuma', 'Sandals Exuma', 'Eleuthera', 'Harbour Island', 'Harbor Island', 'Pink Sands, Harbour Island', 'Pink Sands, Harbor Island', 'Marsh Harbor', 'Grand Bahama', 'Freeport', 'Bimini', 'Ábaco', 'Andros', 'Rose Island', 'Salt Cay', 'Balmoral Island', 'Lucaya']) {
       expect(await t.execute({ query }), query).toEqual({ matches: [], hint: OFF_ISLAND })
+    }
+    // Blue Lagoon Island has no road, but the ride to the dolphins takes guests to Dolphin Encounters' boat for it: that
+    // tour is offered, linked, in its own words.
+    const dolphins = byId(204)
+    const ON_SALE = ` On sale instead: the ${dolphins.title} (get_tour "${getSlug(dolphins)}"). ${dolphins.description}`
+    expect(dolphins.description).toContain("Dolphin Encounters' boat to Blue Lagoon Island")
+    for (const query of ['Blue Lagoon Island', 'Blue Lagoon']) {
+      expect(await t.execute({ query }), query).toEqual({
+        matches: [],
+        hint: `${OFF_ISLAND}${ON_SALE}`,
+        tours: [{ slug: getSlug(dolphins), title: dolphins.title, url: `${SITE}/experience/${getSlug(dolphins)}`, fromPriceUsd: dolphins.price, priceUnit: `up to 7 people, pickup in ${REGION}` }],
+      })
     }
     const { t: quote } = tool('get_transfer_quote')
     const { t: start, a } = tool('start_transfer_booking')
@@ -221,6 +234,8 @@ describe('WebMCP tool set', () => {
       expect(await quote.execute({ destination }), destination).toEqual(SAY)
       expect(await start.execute({ destination, trip_type: 'round_trip', passengers: 2 }), destination).toEqual(SAY)
     }
+    // The quote tools point to the same tour for the island the ride to the dolphins goes with.
+    expect(await quote.execute({ destination: 'Blue Lagoon Island' })).toEqual({ error: `No hotel matches "Blue Lagoon Island". ${OFF_ISLAND}${ON_SALE}` })
     expect(a.calls).toEqual([])
     expect(offOurIslands('a villa on Rose Island')).toBe(true)
     expect(offOurIslands('a villa on Paradise Island')).toBe(false)
@@ -529,8 +544,14 @@ describe('WebMCP tool set', () => {
     expect(all.tours[0]).toEqual({
       slug: SIGHTS, title: 'Nassau Sightseeing Tour', summary: sights.description, category: 'Culture',
       duration: '2 hrs', fromPriceUsd: 180, priceUnit: `up to 5 people, pickup in ${REGION}`, extraGuests: 'each guest after 5 adds $35 to $36, up to 12 in all',
+      pickup: 'hotel or villa, Nassau airport or the Nassau Cruise Port',
       minGuests: 1, ages: null, private: true, url: `${SITE}/experience/${SIGHTS}`,
     })
+    // Where each picks up, read from its own pickup line: the ride to the dolphins starts at a hotel or villa only, and
+    // a tour with no pickup line (the made-up ones) is given none.
+    expect(all.tours.find((x: R) => x.slug === getSlug(byId(204))).pickup).toBe('hotel or villa only')
+    expect(byId(204).fromHotel).toBe('Pickup at hotels and villas in Nassau, on Cable Beach and on Paradise Island.')
+    expect(all.tours.find((x: R) => x.slug === 'sunset-at-the-cafe-test').pickup).toBeUndefined()
     // The range is worked from the prices checkout charges: every guest past the five, to twelve.
     const steps = Array.from({ length: 7 }, (_, i) => tourPrice(sights.pricing, 6 + i, 'nassau') - tourPrice(sights.pricing, 5 + i, 'nassau'))
     expect([Math.min(...steps), Math.max(...steps)]).toEqual([35, 36])
@@ -551,22 +572,32 @@ describe('WebMCP tool set', () => {
   test('list_tours filters honestly, and clips with a hint', async () => {
     const { t: list } = tool('list_tours')
     const all = (await list.execute({})) as R
-    expect(onSale.length).toBe(14)
-    expect(all.count).toBe(14)
+    expect(onSale.length).toBe(15)
+    expect(all.count).toBe(15)
     expect(all.tours.length).toBe(12)
     expect(all.more).toBe(true)
-    expect(all.hint).toBe('2 more; filter by query or area')
+    expect(all.hint).toBe('3 more; filter by query or area')
     // Each row carries its own url, so the list gives no prefix to build one from.
     expect(all.urlPrefix).toBeUndefined()
     // area is where the traveler is staying: the tours that pick up there, whatever the place is called (a town, an
     // area, a beach, a hotel, the cruise port), though none of them goes to the hotel.
     const soldIn = (zone: Parameters<typeof zoneSells>[1]) => onSale.filter((e) => zoneSells(e.pricing, zone)).map(getSlug)
-    for (const area of ['Nassau', 'Paradise Island', 'Grand Hyatt', 'The Island House', 'the cruise port', 'a villa in Lyford Cay', 'Coral Harbour', 'Coral Harbor', 'Cabbage Beach', 'downtown']) {
+    for (const area of ['Nassau', 'Paradise Island', 'Grand Hyatt', 'The Island House', 'a villa in Lyford Cay', 'Coral Harbour', 'Coral Harbor', 'Cabbage Beach', 'downtown']) {
       const r = (await list.execute({ area })) as R
       expect(r.pickupArea, area).toBe(REGION)
       expect(r.tours.map((x: R) => x.slug), area).toEqual(soldIn('nassau').slice(0, 12))
       expect(r.count, area).toBe(soldIn('nassau').length)
       expect(r.more, area).toBe(true)
+      expect(r.note, area).toBeUndefined()
+    }
+    // At the cruise port or the airport, only the tours whose own pickup line names it: the three real ones that do, and
+    // neither the ride to the dolphins nor a made-up tour with no pickup line.
+    for (const [area, picks] of [['the cruise port', picksUpAtPort], ['Nassau airport', picksUpAtAirport]] as const) {
+      const r = (await list.execute({ area })) as R
+      expect(r.pickupArea, area).toBe(REGION)
+      expect(r.tours.map((x: R) => x.slug), area).toEqual(onSale.filter((e) => zoneSells(e.pricing, 'nassau') && picks(e)).map(getSlug))
+      expect(r.tours.map((x: R) => x.slug), area).toEqual([SIGHTS, getSlug(flamingos), getSlug(halfDay)])
+      expect(r.note, area).toMatch(/^Ride to the Dolphins and Back starts at a hotel or villa only, not at /)
     }
     // A region's own tours, and not one booked from another region: the made-up kayak morning is booked from the
     // made-up east coast, so a traveler in Nassau is not offered it, and one staying at the east coast's lodge is.
@@ -585,7 +616,7 @@ describe('WebMCP tool set', () => {
     }
     // A place nobody can put anywhere never reads as "no tours".
     const unknown = (await list.execute({ area: 'Villa Zed' })) as R
-    expect([unknown.count, unknown.hint]).toEqual([0, '"Villa Zed" names no area we know. Our tours pick up in Nassau and Paradise Island; leave area out to see all 14.'])
+    expect([unknown.count, unknown.hint]).toEqual([0, '"Villa Zed" names no area we know. Our tours pick up in Nassau and Paradise Island; leave area out to see all 15.'])
     // stop words do not widen the search
     const fl = (await list.execute({ query: 'flamingos tour' })) as R
     expect(fl.tours.map((x: R) => x.slug)).toEqual([getSlug(flamingos)])
@@ -720,7 +751,7 @@ describe('the catalogue (why the per-person, package, flat and multi-region case
     const { CATALOG } = await vi.importActual<typeof import('../../lib/catalogue')>('../../lib/catalogue')
     const { TOUR_ZONES } = await vi.importActual<typeof import('../../lib/tour-zones')>('../../lib/tour-zones')
     expect(TOUR_ZONES).toEqual(['nassau'])
-    expect(CATALOG.map((e) => [e.id, e.pricing.mode, e.pricing.tierMax])).toEqual([[201, 'group', 5], [202, 'group', 7], [203, 'group', 7]])
+    expect(CATALOG.map((e) => [e.id, e.pricing.mode, e.pricing.tierMax])).toEqual([[201, 'group', 5], [202, 'group', 7], [203, 'group', 7], [204, 'group', 7]])
     for (const e of CATALOG) {
       expect(e.kind, e.title).toBe('single')
       expect(zonesSold(e.pricing), e.title).toEqual(['nassau'])
@@ -878,6 +909,112 @@ describe('tours priced by where the traveler is staying', () => {
       expect(r.priceForParty.covers, pickup).not.toMatch(/names no area we know/)
       expect(s(), pickup).toMatchObject({ pickup, pickupArea: 'nassau', pickupZone: 'nassau' })
       expect(s().subtotal(), pickup).toBe(299)
+    }
+  })
+})
+
+/*
+ * Where a tour starts. The ride to the dolphins (204) picks up at hotels and villas only: Dolphin Encounters asks
+ * cruise guests to book through their ship, and its catalogue line says so. Every other real tour picks up at the
+ * airport and the cruise port too. The tools read that from each tour's own pickup line, never from its id.
+ */
+describe('a tour is listed, priced and booked from the airport or the cruise port only when it picks up there', () => {
+  const s = () => useCartStore.getState()
+  beforeEach(() => s().clearCart())
+  const dolphins = byId(204)
+  const DOLPHINS = getSlug(dolphins)
+  const PORT_NAME = 'Nassau Cruise Port (Prince George Wharf)'
+  const AIRPORT_NAME = 'Lynden Pindling International Airport (NAS)'
+  // Its catalogue line for cruise guests, without the question that opens it: the reason, in its own words.
+  const REASON = cruiseLine(dolphins)!.replace(/^Coming in on a cruise ship\?\s*/, '')
+  // The line's end ("so this ride starts at a hotel or villa") is what the refusal opens with: said once.
+  const AT_PORT = `Ride to the Dolphins and Back starts at a hotel or villa only, not at the ${PORT_NAME}: Dolphin Encounters asks cruise guests to book through their ship.`
+  const AT_AIRPORT = `Ride to the Dolphins and Back starts at a hotel or villa only, not at ${AIRPORT_NAME}. ${dolphins.fromHotel}`
+  const INSTEAD = "Give pickup_hotel as the traveler's hotel or villa, or offer a tour that picks up there (list_tours with that area)."
+
+  test('the catalogue: the ride to the dolphins picks up at neither, every other real tour at both', () => {
+    expect(REASON).toBe('Dolphin Encounters asks cruise guests to book through their ship, so this ride starts at a hotel or villa.')
+    for (const e of [sights, flamingos, halfDay]) expect([picksUpAtPort(e), picksUpAtAirport(e)], e.title).toEqual([true, true])
+    expect([picksUpAtPort(dolphins), picksUpAtAirport(dolphins)]).toEqual([false, false])
+  })
+
+  test('list_tours at the port or the airport leaves it out and says why; with a keyword that finds only it, none is listed', async () => {
+    const { t } = tool('list_tours')
+    for (const [area, why] of [['cruise port', AT_PORT], ['Nassau Cruise Port', AT_PORT], ['Prince George Wharf', AT_PORT], ['Nassau airport', AT_AIRPORT], ['NAS', AT_AIRPORT]] as const) {
+      const r = (await t.execute({ area })) as R
+      expect(r.tours.map((x: R) => x.slug), area).not.toContain(DOLPHINS)
+      expect(r.tours.map((x: R) => x.slug).slice(0, 3), area).toEqual([SIGHTS, getSlug(flamingos), getSlug(halfDay)])
+      expect(r.note.startsWith(why), area).toBe(true)
+    }
+    const none = (await t.execute({ area: 'cruise port', query: 'dolphins' })) as R
+    expect([none.count, none.tours, none.note]).toEqual([0, [], AT_PORT])
+    // From a hotel it is listed, with no note.
+    const hotel = (await t.execute({ area: 'The Cove at Atlantis', query: 'dolphins' })) as R
+    expect([hotel.count, hotel.tours.map((x: R) => x.slug), hotel.note]).toEqual([1, [DOLPHINS], undefined])
+  })
+
+  test('get_tour from the port or the airport: a note and a field say it cannot be booked from there, and no price', async () => {
+    const { t } = tool('get_tour')
+    for (const [pickup_hotel, why, place] of [['Nassau Cruise Port', AT_PORT, PORT_NAME], ['the cruise port', AT_PORT, PORT_NAME], ['Nassau airport', AT_AIRPORT, AIRPORT_NAME]] as const) {
+      const r = (await t.execute({ tour: DOLPHINS, guests: 2, pickup_hotel })) as R
+      expect(r.note, pickup_hotel).toBe(`${why} ${INSTEAD}`)
+      expect(r.bookableFromPickup, pickup_hotel).toBe(false)
+      expect(r.priceForParty, pickup_hotel).toEqual({ guests: 2, bookableOnline: false, covers: why })
+      expect(r.pickupHotel, pickup_hotel).toBe(place)
+    }
+    // From a hotel, its price there and no note.
+    const hotel = (await t.execute({ tour: DOLPHINS, guests: 2, pickup_hotel: 'Grand Hyatt' })) as R
+    expect([hotel.note, hotel.bookableFromPickup]).toEqual([undefined, undefined])
+    expect(hotel.priceForParty).toEqual({ guests: 2, pickupArea: REGION, priceUsd: tourPrice(dolphins.pricing, 2, 'nassau'), covers: `total for 2 guests picked up in ${REGION}, one price for a group of up to 7` })
+    // A tour that does pick up at the port is quoted there as before.
+    const port = (await t.execute({ tour: SIGHTS, guests: 2, pickup_hotel: 'Nassau Cruise Port' })) as R
+    expect([port.note, port.bookableFromPickup, port.priceForParty.priceUsd]).toEqual([undefined, undefined, 180])
+  })
+
+  test('start_tour_booking from the port or the airport is refused before the cart, with why in its own words', async () => {
+    const { t, a } = tool('start_tour_booking')
+    for (const [pickup_hotel, why] of [['Nassau Cruise Port', AT_PORT], ['Prince George Wharf', AT_PORT], ['Lynden Pindling International Airport', AT_AIRPORT], ['NAS', AT_AIRPORT]] as const) {
+      expect(await t.execute({ tour: DOLPHINS, guests: 2, date: '2026-10-12', pickup_hotel }), pickup_hotel).toEqual({ error: `${why} ${INSTEAD}` })
+    }
+    expect(a.calls).toEqual([])
+    // From a hotel or a villa it goes in the cart; the other tours still go in from the port.
+    const booked = (await t.execute({ tour: DOLPHINS, guests: 2, date: '2026-10-12', pickup_hotel: 'The Cove at Atlantis' })) as R
+    expect(booked.status).toBe('checkout_opened')
+    const villa = (await t.execute({ tour: DOLPHINS, guests: 2, date: '2026-10-12', pickup_hotel: 'a villa in Cable Beach' })) as R
+    expect(villa.status).toBe('checkout_opened')
+    const port = (await t.execute({ tour: getSlug(flamingos), guests: 2, date: '2026-10-12', pickup_hotel: 'the cruise port' })) as R
+    expect(port.status).toBe('checkout_opened')
+    expect(a.calls.filter((c) => c.startsWith('addTour:'))).toEqual([
+      'addTour:204:2:2026-10-12:The Cove at Atlantis',
+      'addTour:204:2:2026-10-12:a villa in Cable Beach',
+      `addTour:202:2:2026-10-12:${PORT_NAME}`,
+    ])
+  })
+
+  test('list_tours says where each tour picks up without naming one for all', () => {
+    const d = tool('list_tours').t.description
+    expect(d).toContain('Pickup at a hotel or villa, and for three of them at Nassau airport or the Nassau Cruise Port too: each row says its pickup.')
+    expect(d).not.toMatch(/at Nassau airport or at the cruise port\./)
+  })
+})
+
+describe('a place no tour goes to is said to be not sold', () => {
+  test('list_tours: Lucaya National Park is on Grand Bahama and not sold; another island is asked about by email', async () => {
+    const { t } = tool('list_tours')
+    const LUCAYA = 'Lucaya National Park, on Grand Bahama: no tour goes there, and our local partner has not confirmed one.'
+    const FROM = `Our tours pick up in Nassau and Paradise Island only. From another island the traveler can ask by email at ${EMAIL}.`
+    for (const query of ['Lucaya', 'Lucaya National Park', 'lucaya park tour']) {
+      expect(await t.execute({ query }), query).toEqual({ count: 0, tours: [], hint: `${LUCAYA} ${FROM}` })
+    }
+    expect(await t.execute({ query: 'Exuma' })).toEqual({ count: 0, tours: [], hint: `No tour goes to "Exuma". ${FROM}` })
+    // A keyword that finds nothing, on no other island, is only that.
+    expect(await t.execute({ query: 'submarine' })).toEqual({ count: 0, tours: [] })
+  })
+
+  test('get_tour and start_tour_booking asked for Lucaya say the same before "no tour matches"', async () => {
+    for (const name of ['get_tour', 'start_tour_booking']) {
+      const r = (await tool(name).t.execute({ tour: 'Lucaya National Park', guests: 2 })) as R
+      expect(r.error, name).toBe('Lucaya National Park, on Grand Bahama: no tour goes there, and our local partner has not confirmed one. No tour matches "Lucaya National Park". Use list_tours to see the 15 on offer.')
     }
   })
 })

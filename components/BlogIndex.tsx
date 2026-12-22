@@ -150,8 +150,9 @@ function Masthead({ renderedAt, subject }: { renderedAt: string; subject?: strin
               marginBottom: 12,
             }}
           >
+            {/* The brand in full (lib/seo-copy BLOG_NAME): the sister site's journal is "The MAPL Tours Journal". */}
             <span style={{ fontStyle: 'italic', fontWeight: 500 }}>The</span>{' '}
-            MAPL Tours{' '}
+            MAPL Tours Bahamas{' '}
             <span style={{ fontStyle: 'italic', fontWeight: 500 }}>Journal</span>
           </h1>
           {/* What the journal is about, in the words of the page's title (app/blog/page.tsx, lib/seo-copy BLOG_SUBJECT). */}

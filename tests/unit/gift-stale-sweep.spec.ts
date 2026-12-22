@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
 import { releaseStaleGiftClaims } from '../../lib/gift-redemption'
+import { moneyRpc } from '../stubs/money-db'
 
 /**
  * The stale-claim sweep: handing back gift value reserved against bookings
@@ -20,12 +21,15 @@ const stripeState = vi.hoisted(() => ({
   cancelCalls: [] as string[],
   /** Fired mid-cancel — the window a concurrent re-POST lands in. */
   onCancel: () => {},
+  status: 'requires_payment_method',
+  /** Stripe does not answer. */
+  down: false,
 }))
 
 vi.mock('stripe', () => ({
   default: class {
     paymentIntents = {
-      retrieve: async () => ({ status: 'requires_payment_method' }),
+      retrieve: async () => { if (stripeState.down) throw new Error('An error occurred with our connection to Stripe.'); return { status: stripeState.status } },
       cancel: async (id: string) => {
         stripeState.cancelCalls.push(id)
         stripeState.onCancel()
@@ -46,7 +50,9 @@ type Filter = { op: 'eq' | 'in' | 'is' | 'lt'; col: string; val: unknown }
  * point of the test.
  */
 function fakeDb(tables: Record<string, Row[]>) {
-  const calls = { creditAttempts: 0 }
+  /** Tables the database will not answer about: 'bookings read', 'bookings write'. */
+  const calls = { creditAttempts: 0, down: new Set<string>() }
+  const DOWN = { data: null, error: { message: 'statement timeout' } }
   const match = (row: Row, filters: Filter[]) =>
     filters.every((f) => {
       const v = row[f.col]
@@ -64,6 +70,7 @@ function fakeDb(tables: Record<string, Row[]>) {
       lt(col: string, val: unknown) { filters.push({ op: 'lt', col, val }); return api },
       select() { return api },
       maybeSingle() {
+        if (calls.down.has(`${table} ${mode === 'select' ? 'read' : 'write'}`)) return Promise.resolve(DOWN)
         const rows = tables[table] ?? []
         const hit = rows.find((r) => match(r, filters))
         if (mode === 'select') return Promise.resolve({ data: hit ? { ...hit } : null, error: null })
@@ -73,6 +80,7 @@ function fakeDb(tables: Record<string, Row[]>) {
         return Promise.resolve({ data: { ...hit }, error: null })
       },
       then(res: (v: unknown) => unknown) {
+        if (calls.down.has(`${table} ${mode === 'select' ? 'read' : 'write'}`)) return Promise.resolve(DOWN).then(res)
         // Bare awaits (no .maybeSingle) — the stale scan and the bulk
         // bookings read.
         const rows = tables[table] ?? []
@@ -87,6 +95,7 @@ function fakeDb(tables: Record<string, Row[]>) {
   return {
     calls,
     client: {
+      rpc: moneyRpc(tables).rpc,
       from(table: string) {
         return {
           select: () => builder(table, 'select'),
@@ -118,6 +127,47 @@ beforeEach(() => {
   vi.restoreAllMocks()
   stripeState.cancelCalls.length = 0
   stripeState.onCancel = () => {}
+  Object.assign(stripeState, { status: 'requires_payment_method', down: false })
+  for (const m of ['error', 'warn'] as const) vi.spyOn(console, m).mockImplementation(() => {})
+})
+
+/**
+ * What the sweep could not find out, it says. A card with $100 held by a checkout its owner had walked away from read as
+ * empty when one of these questions went unanswered: they were told it had no balance, and asked for the full price
+ * (Dec 21 2026).
+ */
+describe('whether everything was accounted for', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sweep = (client: unknown) => releaseStaleGiftClaims(client as any, CARD)
+
+  test('yes: nothing was held, what was held is back, or a payment really has it', async () => {
+    const none = seed()
+    none.gift_card_redemptions = []
+    expect(await sweep(fakeDb(none).client)).toBe(true)
+    expect(await sweep(fakeDb(seed()).client)).toBe(true)
+    expect(await sweep(fakeDb(seed('paid')).client)).toBe(true)
+    stripeState.status = 'succeeded'
+    expect(await sweep(fakeDb(seed()).client)).toBe(true)
+  })
+
+  test.each(['gift_card_redemptions read', 'bookings read', 'bookings write'])('no, when the database does not answer (%s): nothing is let go, and the next look does it', async (what) => {
+    const tables = seed()
+    const { client, calls } = fakeDb(tables)
+    calls.down.add(what)
+    expect(await sweep(client)).toBe(false)
+    expect([tables.gift_cards[0].balance, tables.gift_card_redemptions[0].status]).toEqual([10, 'reserved'])
+    calls.down.clear()
+    stripeState.status = 'canceled'
+    expect(await sweep(client)).toBe(true)
+    expect(tables.gift_cards[0].balance).toBe(60)
+  })
+
+  test('no, when Stripe does not answer about the payment that holds it', async () => {
+    const tables = seed()
+    stripeState.down = true
+    expect(await sweep(fakeDb(tables).client)).toBe(false)
+    expect([tables.gift_cards[0].balance, tables.bookings[0].status]).toEqual([10, 'pending'])
+  })
 })
 
 describe('releasing stale gift claims', () => {

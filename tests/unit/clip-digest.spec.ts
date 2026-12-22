@@ -373,11 +373,13 @@ describe('the real email', () => {
     for (const props of states) {
       const html = await render(Real(props))
       const text = await render(Real(props), { plainText: true })
-      // White text only ever sits on the dark ink button, in the same style.
+      // The button is the site's one action, gold with dark ink (emails/_Layout cta), and no word is white anywhere.
       const styles = Array.from(html.matchAll(/style="([^"]*)"/g)).map((m) => m[1])
-      const white = styles.filter((st) => /(?:^|;)\s*color:\s*#fff(?:fff)?\b/i.test(st))
-      expect(white.length).toBeGreaterThan(0)
-      expect(white.every((st) => /background:\s*#1A1714/i.test(st))).toBe(true)
+      // The gold bar and the short rule under the logo carry no words; every button does, in the dark ink.
+      const buttons = styles.filter((st) => /background:\s*#FFC72C/i.test(st) && /border-radius:\s*9999px/i.test(st))
+      expect(buttons.length).toBeGreaterThan(0)
+      expect(buttons.every((st) => /(?:^|;)\s*color:\s*#10262B/i.test(st))).toBe(true)
+      expect(styles.filter((st) => /(?:^|;)\s*color:\s*#fff(?:fff)?\b/i.test(st))).toEqual([])
       expect(text).not.toMatch(/[—–]/)
       expect(text).not.toMatch(/MAPL Tours(?! Bahamas)/)
       expect(text).not.toMatch(/NaN|undefined|null/)

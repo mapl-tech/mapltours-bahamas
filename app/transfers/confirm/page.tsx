@@ -9,8 +9,11 @@ import ConfirmClient from './ConfirmClient'
 import ClaimAccountCard from '@/components/ClaimAccountCard'
 import PrivateConfirmation from '@/components/checkout/PrivateConfirmation'
 import CancelledConfirmation from '@/components/checkout/CancelledConfirmation'
+import UnreadConfirmation from '@/components/checkout/UnreadConfirmation'
+import AlreadyPaidNote from '@/components/checkout/AlreadyPaidNote'
 import { paymentSplit, splitOfBooking, type PaymentSplit } from '@/lib/payment-split'
 import { canSeeConfirmation } from '@/lib/confirm-proof-server'
+import { readTwice } from '@/lib/read-twice'
 import { partyForConfirmation, type ConfirmParty } from '@/lib/travel-party-server'
 import TravelPartyCard from '@/components/checkout/TravelPartyCard'
 import Arrow from '@/components/ui/Arrow'
@@ -30,6 +33,8 @@ interface SearchParams {
   /** Set when a gift card covered the whole fare, so no PaymentIntent exists. */
   booking_id?: string
   redirect_status?: string
+  /** '1' when the guest was sent here instead of paying: it was theirs already. */
+  already?: string
 }
 
 interface ConfirmedTransfer {
@@ -45,8 +50,13 @@ interface ConfirmedTransfer {
 }
 
 interface ConfirmData {
-  /** 'cancelled' once the booking has been refunded, whatever its payment says: the link outlives the trip. */
-  status: 'succeeded' | 'processing' | 'failed' | 'cancelled' | 'unknown'
+  /**
+   * 'cancelled' once the booking has been refunded, whatever its payment says: the link outlives the trip. 'unread' when
+   * nobody could be asked: never "we can't find that booking", which sends a guest who has paid to pay again.
+   */
+  status: 'succeeded' | 'processing' | 'failed' | 'cancelled' | 'unknown' | 'unread'
+  /** With 'unread': Stripe says it is paid for, and only our own copy could not be opened. */
+  paid?: boolean
   /** 'full' only for the browser that booked or the signed-in owner (lib/confirm-proof). */
   access: 'full' | 'private'
   bookingRef: string | null
@@ -110,8 +120,9 @@ async function resolveConfirm(
   let pi: Stripe.PaymentIntent
   try {
     pi = await stripe.paymentIntents.retrieve(piId)
-  } catch {
-    return empty
+  } catch (err) {
+    // No such payment is an answer; Stripe not answering is not.
+    return (err as { type?: string } | null)?.type === 'StripeInvalidRequestError' ? empty : { ...empty, status: 'unread' }
   }
 
   const stripeStatus: ConfirmData['status'] =
@@ -129,30 +140,32 @@ async function resolveConfirm(
       : stripeStatus
 
   const supabase = createServiceClient()
-  let { data: booking } = await supabase
+  let { data: booking, error: bookingErr } = await readTwice(() => supabase
     .from('bookings')
     .select(
       'id, email, user_id, first_name, last_name, phone, country, special_requests, subtotal, booking_fee, coupon_code, coupon_discount, total_paid, currency, paid_at, booking_type, status, gift_card_amount, stripe_payment_id',
     )
     .eq('stripe_payment_id', piId)
     .eq('booking_type', 'transfer')
-    .maybeSingle()
+    .maybeSingle())
 
   // Fall back to metadata.booking_id if attach update never persisted. Only a
   // UUID can be one of our bookings (lib/uuid, Dec 12 2026): the Stripe
   // account is shared, so another site's intent can arrive here with metadata
   // of its own.
-  if (!booking && isUuid(pi.metadata?.booking_id)) {
-    const { data: byMeta } = await supabase
+  if (!booking && !bookingErr && isUuid(pi.metadata?.booking_id)) {
+    ;({ data: booking, error: bookingErr } = await readTwice(() => supabase
       .from('bookings')
       .select(
         'id, email, user_id, first_name, last_name, phone, country, special_requests, subtotal, booking_fee, coupon_code, coupon_discount, total_paid, currency, paid_at, booking_type, status, gift_card_amount, stripe_payment_id',
       )
       .eq('id', pi.metadata.booking_id)
       .eq('booking_type', 'transfer')
-      .maybeSingle()
-    booking = byMeta
+      .maybeSingle()))
   }
+
+  // Asked twice, and nobody could say what this payment is for. Stripe's word on the money stands.
+  if (bookingErr) return { ...empty, status: 'unread', paid: status === 'succeeded', bookingRef: isUuid(pi.metadata?.booking_id) ? humanizeId(pi.metadata.booking_id) : null }
 
   // The payment still says it succeeded once it has been refunded; the booking knows better.
   if (booking?.status === 'refunded') return { ...empty, status: 'cancelled', bookingRef: humanizeId(booking.id) }
@@ -168,15 +181,17 @@ async function resolveConfirm(
   )
   if (!full) return { ...empty, status, bookingRef: booking ? humanizeId(booking.id) : null }
 
-  const { data: items } = booking
-    ? await supabase
+  const { data: items, error: itemsErr } = booking
+    ? await readTwice(() => supabase
         .from('booking_items')
         .select(
           'hotel, destination, zone, trip_type, passengers, price_per_person, arrival_at, arrival_flight, departure_at, departure_flight',
         )
-        .eq('booking_id', booking.id)
-        .eq('item_type', 'transfer')
-    : { data: null }
+        .eq('booking_id', booking!.id)
+        .eq('item_type', 'transfer'))
+    : { data: null, error: null }
+  // A confirmation of a ride with no ride on it is not one.
+  if (itemsErr) return { ...empty, status: 'unread', paid: status === 'succeeded', bookingRef: booking ? humanizeId(booking.id) : null }
 
   const customerName = booking
     ? (booking.first_name ?? '').trim() || null
@@ -227,24 +242,39 @@ async function resolveConfirmFromBooking(bookingId: string): Promise<ConfirmData
   if (!/^[0-9a-f-]{36}$/i.test(bookingId)) return empty
 
   const supabase = createServiceClient()
-  const { data: booking } = await supabase
+  const { data: booking, error: bookingErr } = await readTwice(() => supabase
     .from('bookings')
     .select('id, email, user_id, first_name, subtotal, booking_fee, coupon_code, coupon_discount, total_paid, currency, paid_at, status, booking_type, gift_card_amount, stripe_payment_id')
     .eq('id', bookingId)
     .eq('booking_type', 'transfer')
-    .in('status', ['paid', 'refunded'])
-    .maybeSingle()
+    .maybeSingle())
 
+  if (bookingErr) return { ...empty, status: 'unread' }
   if (!booking) return empty
+  // Paid at Stripe a moment ago, and its message to us still on the way: the row
+  // is behind and Stripe is not. A guest whose phone lost the answer taps again,
+  // is sent here, and was told their booking could not be found and to start a
+  // new trip (Dec 21 2026). Anything less than paid is still no booking here.
+  if (booking.status !== 'paid' && booking.status !== 'refunded') {
+    if (!booking.stripe_payment_id) return empty
+    const byPayment = await resolveConfirm(booking.stripe_payment_id, undefined)
+    if (byPayment.status === 'succeeded' || byPayment.status === 'processing' || byPayment.paid) return byPayment
+    // Stripe could not be asked. Whoever holds the booking hears that it is
+    // being confirmed, never that there is nothing here.
+    const theirs = byPayment.status === 'unread' && (await canSeeConfirmation({ id: booking.id, email: booking.email ?? null, user_id: booking.user_id ?? null }))
+    if (theirs) return { ...empty, status: 'processing', bookingRef: humanizeId(booking.id) }
+    return byPayment.status === 'unread' ? byPayment : empty
+  }
   if (booking.status === 'refunded') return { ...empty, status: 'cancelled', bookingRef: humanizeId(booking.id) }
   if (!(await canSeeConfirmation({ id: booking.id, email: booking.email ?? null, user_id: booking.user_id ?? null }))) {
     return { ...empty, status: 'succeeded', bookingRef: humanizeId(booking.id) }
   }
 
-  const { data: items } = await supabase
+  const { data: items, error: itemsErr } = await readTwice(() => supabase
     .from('booking_items')
     .select('destination, hotel, zone, trip_type, passengers, price_per_person, arrival_at, arrival_flight, departure_at, departure_flight')
-    .eq('booking_id', booking.id)
+    .eq('booking_id', booking.id))
+  if (itemsErr) return { ...empty, status: 'unread', paid: true, bookingRef: humanizeId(booking.id) }
 
   return {
     status: 'succeeded',
@@ -280,6 +310,13 @@ async function resolveConfirmFromBooking(bookingId: string): Promise<ConfirmData
       (items ?? []).map((i) => ({ item_type: 'transfer', passengers: (i.passengers as number | null) ?? null, travelers: null })),
     ),
   }
+}
+
+/** The address of this page as it was asked for, for one more look. */
+function samePage(path: string, params: SearchParams): string {
+  const q = new URLSearchParams()
+  for (const k of ['payment_intent', 'redirect_status', 'booking_id', 'already'] as const) if (typeof params[k] === 'string') q.set(k, params[k]!)
+  return `${path}?${q}`
 }
 
 function humanizeId(id: string): string {
@@ -336,6 +373,8 @@ export default async function TransferConfirmPage({
     searchParams.booking_id,
   )
   const isPrivate = data.status === 'succeeded' && data.access === 'private'
+  // Its one action is to look again.
+  const isUnread = data.status === 'unread'
 
   return (
     <div
@@ -348,6 +387,7 @@ export default async function TransferConfirmPage({
     >
       {/* 72px on desktop, 40px on a phone, so the first card is not pushed below the fold */}
       <div className="container" style={{ maxWidth: 720, padding: 'clamp(40px, 9vw, 72px) 20px' }}>
+        {data.status === 'succeeded' && searchParams.already === '1' && <AlreadyPaidNote kind="ride" />}
         {data.status === 'succeeded' ? (
           isPrivate ? <PrivateConfirmation kind="ride" bookingRef={data.bookingRef} /> : <Success data={data} />
         ) : data.status === 'cancelled' ? (
@@ -356,12 +396,14 @@ export default async function TransferConfirmPage({
           <Processing />
         ) : data.status === 'failed' ? (
           <Failed />
+        ) : isUnread ? (
+          <UnreadConfirmation kind="ride" paid={!!data.paid} bookingRef={data.bookingRef} again={samePage('/transfers/confirm', searchParams)} />
         ) : (
           <Unknown />
         )}
 
         {/* The signed-out page has one action, signing in. */}
-        {!isPrivate && (
+        {!isPrivate && !isUnread && (
           <div
             style={{
               marginTop: 40,

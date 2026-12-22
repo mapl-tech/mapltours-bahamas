@@ -159,7 +159,8 @@ describe('the areas are the ride card\'s', () => {
       expect(own).toHaveLength(2)
       expect(own[0].q).toBe(`How much is a private transfer from Nassau airport to ${areaInWords(a)}?`)
       expect(own[0].a).toContain(`${fareWords(f.oneWay)} one way or ${fareWords(f.roundTrip)} round trip for ${INCLUDED_WORDS}`)
-      expect(own[0].a).toContain('Each extra guest adds $4 to $6, up to 7 in all.')
+      // Each trip's own figure: a bare "$4 to $6" after a round-trip price was read as the round trip's (Dec 20 2026).
+      expect(own[0].a).toContain('Each extra guest adds $4 to $6 one way or $9 to $11 to a round trip, up to 7 in all.')
       expect(own[1].a).toContain(driveWords(areaZone(a, HOME_AIRPORT)!))
       expect(faqsFor(a).slice(own.length).map((x) => x.q)).toEqual(AREA_GENERAL_FAQS)
       // The bridge toll is said where there is a bridge to cross, and nowhere else.

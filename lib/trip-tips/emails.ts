@@ -90,6 +90,7 @@ import { AIRPORT_TIME_MIN, leadWords } from '../booking-window'
 import { experiences, getSlug, priceUnitLabel, tourPrice, zonesSold, type Experience } from '../experiences'
 import type { TourZone } from '../tour-zones'
 import { isTourPaused } from '../tour-pause'
+import { hotelOnlyTours } from '../tour-facts'
 import { TRANSFER_AREAS, areaFares, areaName } from '../transfer-areas'
 import { POPUP_CODE, POPUP_PERCENT } from '../coupon-popup'
 import { ADMIN_CHARGE_PERCENT } from '../refund-pricing'
@@ -225,6 +226,7 @@ export const PHOTOS = {
   queensStaircase: { file: 'queens-staircase.jpg', width: 1200, height: 600, alt: 'The Queen’s Staircase in Nassau, stone steps climbing between high limestone walls and palms' },
   flamingos: { file: 'flamingos.jpg', width: 1200, height: 600, alt: 'Bright pink Caribbean flamingos walking together at Ardastra Gardens in Nassau' },
   quietBeach: { file: 'quiet-beach.jpg', width: 1200, height: 600, alt: 'A quiet beach in the west of New Providence, old wooden posts standing in clear turquoise water' },
+  dolphins: { file: 'dolphins.jpg', width: 1200, height: 600, alt: 'A bottlenose dolphin leaping above the lagoon at Dolphin Cay, Atlantis, Paradise Island, palms behind' },
   // For p4, a reader with nothing booked: the old town, none of p2's lead.
   parliamentSquare: { file: 'parliament-square.jpg', width: 1200, height: 600, alt: 'The pink House of Assembly and the statue of Queen Victoria on Parliament Square in downtown Nassau' },
 } as const satisfies Record<string, TipPhoto>
@@ -243,6 +245,7 @@ export const TOUR_PHOTOS: Record<number, PhotoName | null> = {
   201: 'queensStaircase',
   202: 'flamingos',
   203: 'quietBeach',
+  204: 'dolphins',
 }
 
 /** The general photo, for a tour with no photo of its own (or one the catalogue no longer has): the one the ride tips show. */
@@ -427,14 +430,15 @@ export function toursShown(ctx: TipContext): TourShown[] {
 }
 
 /**
- * The three tours p2 shows, by catalogue id, in the order the home page leads
+ * The four tours p2 shows, by catalogue id, in the order the home page leads
  * with them: the flamingos and the Fish Fry, the day nobody else's island has
- * (202), the sights in two hours (201), and a driver for half a day (203).
+ * (202), the sights in two hours (201), a driver for half a day (203), and the
+ * ride to the dolphins (204).
  * Each has one price for the whole group. Throws if one disappears or is
  * paused, so a renamed tour stops the build instead of mailing a dead
  * reference.
  */
-export const P2_TOUR_IDS = [202, 201, 203] as const
+export const P2_TOUR_IDS = [202, 201, 203, 204] as const
 export function p2Tours(): Experience[] {
   return P2_TOUR_IDS.map((id) => {
     const e = byId(id)
@@ -862,7 +866,10 @@ const TOUR_PICKUP_LINE = 'Your driver picks you up where you told us at checkout
  * plans the day around it." CRUISE_LINE is for a reader who may be on a ship
  * (p2); the two below are for a guest whose pickup is the port (cruisePort).
  */
-const CRUISE_LINE = 'On a cruise? Your driver picks you up at the Nassau Cruise Port and plans the time around your ship’s all-aboard time.'
+// Under the table of every tour: the exception said, for a tour that starts at a hotel or villa only (the ride to the
+// dolphins: Dolphin Encounters asks cruise guests to book through their ship).
+const HOTEL_ONLY = hotelOnlyTours().map((e) => e.title)
+const CRUISE_LINE = `On a cruise? Your driver picks you up at the Nassau Cruise Port and plans the time around your ship’s all-aboard time${HOTEL_ONLY.length ? `, on every tour but the ${HOTEL_ONLY.join(' and the ')}, which starts at a hotel or villa` : ''}.`
 /** t2, the week before: the confirmation's pickup line at the port, and the one thing to check. */
 const cruisePickupLine = (port: string) =>
   `Your driver picks you up at ${port}, in a private car or van, and plans the time around your ship’s all-aboard time. If your ship and that time aren’t in your booking note, reply with them.`
@@ -1087,7 +1094,9 @@ function p1(): Draft {
 function p2(): Draft {
   const tours = p2Tours()
   const [lead] = tours
-  const cheapest = tours.reduce((a, e) => (tourPrice(e.pricing, 1, tourZone(e)) < tourPrice(a.pricing, 1, tourZone(a)) ? e : a))
+  // The cheapest of the three days out the preheader names. Not the ride to the dolphins (204): its price leaves out
+  // the dolphin program, paid to the attraction, so it never stands as a "from" beside a day.
+  const cheapest = tours.filter((e) => e.id !== 204).reduce((a, e) => (tourPrice(e.pricing, 1, tourZone(e)) < tourPrice(a.pricing, 1, tourZone(a)) ? e : a))
   return {
     // What the first two tours hold (lib/catalogue: the flamingo march at
     // Ardastra, lunch at the Fish Fry, the sights of the old town).
@@ -1103,7 +1112,7 @@ function p2(): Draft {
       // your driver: at your hotel or villa ... or at the Nassau Cruise Port";
       // "Can I book for a group?": "A tour has one price for your whole group,
       // up to ... guests", so each price below names its limit.
-      { t: 'p', text: 'Every tour is just your group and your own licensed local driver, in a private car or van, with pickup at your hotel, your villa or the cruise port. Here are all three, each with one price for the group:' },
+      { t: 'p', text: 'Every tour is just your group and your own licensed local driver, in a private car or van, with pickup at your hotel or your villa. Here are all four, each with one price for the group:' },
       {
         t: 'table',
         head: ['Tour', 'Price'],

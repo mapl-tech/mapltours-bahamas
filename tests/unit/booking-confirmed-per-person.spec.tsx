@@ -37,7 +37,7 @@ const guests = (n: number) => `${n} ${n === 1 ? 'guest' : 'guests'}`
 describe('the tour confirmation never invents a per-person price', () => {
   test('every tour on sale is priced for the party, from its one pickup region', async () => {
     const { CATALOG } = await vi.importActual<typeof import('@/lib/catalogue')>('@/lib/catalogue')
-    expect(CATALOG.map((e) => e.id)).toEqual([201, 202, 203])
+    expect(CATALOG.map((e) => e.id)).toEqual([201, 202, 203, 204])
     for (const e of CATALOG) {
       expect(e.pricing.mode, e.title).toBe('group')
       expect(Object.keys(e.pricing.zoneRates ?? {}), e.title).toEqual(['nassau'])

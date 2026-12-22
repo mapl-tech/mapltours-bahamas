@@ -206,10 +206,12 @@ export default function ExploreView({ initialQuery = '' }: { initialQuery?: stri
           fontFamily: 'var(--font-dm-sans)', fontSize: 15, lineHeight: 1.6,
           color: 'var(--text-secondary)', marginTop: 10, maxWidth: '52ch',
         }}>
-          {/* The filters are named only while the page has them: with a handful of tours there is nothing to filter. */}
+          {/* The filters are named only while the page has them: with a handful of tours there is nothing to filter. The
+              pickup is what every tour has, a hotel or villa: the ride to the dolphins never starts at the cruise port
+              (lib/tour-facts hotelOnlyTours), and each tour's own card and page say where it does. */}
           {t(FILTERS
-            ? 'Every tour we sell, private for your group, with pickup at your hotel or the cruise port included in the price. Filter by what you feel like doing.'
-            : 'Every tour we sell, private for your group, with your own driver and pickup at your hotel or the cruise port included in the price.')}
+            ? 'Every tour we sell, private for your group, with pickup at your hotel or villa included in the price. Filter by what you feel like doing.'
+            : 'Every tour we sell, private for your group, with your own driver and pickup at your hotel or villa included in the price.')}
         </p>
       </div>
 

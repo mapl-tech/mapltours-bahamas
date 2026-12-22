@@ -9,6 +9,8 @@ import { BRAND } from '@/lib/region'
 import ContactMessage from '@/emails/ContactMessage'
 import ContactAutoReply from '@/emails/ContactAutoReply'
 import PriceRequestAutoReply, { PRICE_REQUEST_REPLY_SUBJECT } from '@/emails/PriceRequestAutoReply'
+import TourPriceRequestReply, { TOUR_PRICE_REPLY_SUBJECT } from '@/emails/TourPriceRequestReply'
+import { experiences } from '@/lib/experiences'
 
 /**
  * Contact form handler.
@@ -48,9 +50,41 @@ interface ContactBody {
   hotel?: string
   tripType?: string
   passengers?: number
+  /** Set by a tour page's "Staying elsewhere?" sheet (kind `tour_price`): the tour, where the guest stays, how many. */
+  tourId?: number
+  place?: string
+  guests?: number
+  /** The language the guest reads the site in, for whoever answers. */
+  lang?: string
 }
 
 const PRICE_SUBJECT_PREFIX = 'Unlisted hotel · '
+
+/** "Spanish" for "es", for whoever answers; English for anything that is not a language. */
+function languageName(code: unknown): string {
+  if (typeof code !== 'string' || !/^[a-z]{2}(-[a-z0-9]{2,3})?$/i.test(code)) return 'English'
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? 'English'
+  } catch {
+    return 'English'
+  }
+}
+
+/**
+ * A tour price request (components/ElsewhereSheet), or null when it names no tour of ours or no place. The tour is ours
+ * by its id, so its title is never the visitor's words; the place is the one thing they typed.
+ */
+function readTourAsk(body: ContactBody, line: (v: unknown, max: number) => string): { title: string; place: string; guests: number; language: string } | null {
+  const tour = experiences.find((e) => e.id === Number(body.tourId))
+  const place = line(body.place, 120)
+  if (!tour || place.length < 2) return null
+  return {
+    title: tour.title,
+    place,
+    guests: Math.min(50, Math.max(1, Math.round(Number(body.guests)) || 1)),
+    language: languageName(body.lang),
+  }
+}
 
 export async function POST(req: NextRequest) {
   const ip = getIp(req)
@@ -61,7 +95,7 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  // All three forms send JSON. Requiring it makes a browser on another site
+  // Every form sends JSON. Requiring it makes a browser on another site
   // ask first (a CORS preflight, which this route never grants), so no other
   // page can post this form from its own visitors' browsers and addresses.
   if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
@@ -94,10 +128,22 @@ export async function POST(req: NextRequest) {
   // The name and subject end up in a subject line: one line, no control characters.
   const line = (v: unknown, max: number) =>
     text(v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
-  const name = line(body.name, 120)
   const email = text(body.email).trim().slice(0, 200)
-  const subject = line(body.subject, 200)
-  const message = text(body.message).trim().slice(0, 5000)
+  const tourAsk = body.kind === 'tour_price' ? readTourAsk(body, line) : null
+  if (body.kind === 'tour_price' && !tourAsk) return NextResponse.json({ error: 'Please tell us where you are staying.' }, { status: 400 })
+  // The sheet asks for no name: the team sees the address, as they do on a ride's price request.
+  const name = tourAsk ? line(email.split('@')[0], 120) || 'A guest' : line(body.name, 120)
+  const subject = tourAsk ? `Tour price · ${tourAsk.title} · from ${tourAsk.place}` : line(body.subject, 200)
+  const message = tourAsk
+    ? 'A guest staying outside our pickup area asked for a price.\n\n' +
+      `Tour: ${tourAsk.title}\n` +
+      `Pickup from: ${tourAsk.place}\n` +
+      `Guests: ${tourAsk.guests}\n` +
+      `Reads the site in: ${tourAsk.language}\n\n` +
+      'Reply with a price and how they would reach the tour, or say that we cannot pick up there.'
+    : text(body.message).trim().slice(0, 5000)
+  // What the visitor typed, which is all the spam rules judge. Our own words around a tour request would read as theirs.
+  const typed = tourAsk ? { subject: '', message: tourAsk.place } : { subject, message }
 
   if (!name) return NextResponse.json({ error: 'Please enter your name.' }, { status: 400 })
   if (!email || !EMAIL_RE.test(email))
@@ -115,7 +161,7 @@ export async function POST(req: NextRequest) {
 
   // Spam sends nothing, not even to us, and is told it worked so the bot has
   // nothing to adjust to. The log names the rule, never the address.
-  const spam = contactSpam({ email, subject, message, tor })
+  const spam = contactSpam({ email, ...typed, tor })
   if (spam) {
     console.warn(`[contact] held as spam: ${spam}`)
     return NextResponse.json({ ok: true })
@@ -126,7 +172,7 @@ export async function POST(req: NextRequest) {
   // time, cannot be told from a guest by the spam rules. Text with no real
   // words still reaches the team, flagged, but is never
   // answered, so it cannot make us mail a stranger.
-  const wordless = noRealWords(subject, message)
+  const wordless = noRealWords(typed.subject, typed.message)
 
   // The transfers page's "Ask for a price" form gets its own auto-reply: the
   // general one would echo the team's internal note to the guest and guess a
@@ -221,7 +267,15 @@ export async function POST(req: NextRequest) {
   //    because the message DID reach the team. Never to a flagged message,
   //    nor past the inbox's two an hour.
   if (!autoReply) return NextResponse.json({ ok: true })
-  const replyRes = priceRequest?.hotel
+  const replyRes = tourAsk
+    ? await sendEmail({
+        to: email,
+        from: BRAND_FROM,
+        subject: TOUR_PRICE_REPLY_SUBJECT,
+        react: TourPriceRequestReply({ tour: tourAsk.title, place: replyHotel(tourAsk.place), guests: tourAsk.guests }),
+        tags: [{ name: 'category', value: 'tour_price_auto_reply' }],
+      })
+    : priceRequest?.hotel
     ? await sendEmail({
         to: email,
         from: BRAND_FROM,

@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 vi.mock('@/components/Footer', () => ({ default: () => null }))
 
 import BlogPostPage from '../../app/blog/[slug]/page'
-import { BLOG_CATEGORIES, BLOG_POSTS, BLOG_ROUTE_CARDS, BLOG_TOUR_CARDS, blockStrings, getRelatedPosts, type BlogBlock, type BlogPost } from '@/lib/blog'
+import { BLOG_CATEGORIES, BLOG_POSTS, BLOG_ROUTE_CARDS, BLOG_TOUR_CARDS, blockStrings, getRelatedPosts, postInstantIso, type BlogBlock, type BlogPost } from '@/lib/blog'
 import { HOTELS_2024, NORMALS, VISITORS_2025 } from '@/lib/blog-posts-guides'
 import { wordCount } from '@/lib/blog-words'
 import { DESTINATIONS, getTransferPrice } from '@/lib/airport-transfers'
@@ -294,11 +294,11 @@ describe('a guide\'s page', () => {
     for (const p of BLOG_POSTS) {
       const [article, crumbs, faq] = ld(page(p.slug))
       expect(article, p.slug).toMatchObject({
-        '@type': 'Article', headline: p.title, description: p.excerpt, datePublished: p.publishedAt, wordCount: wordCount(p.body),
+        '@type': 'Article', headline: p.title, description: p.excerpt, datePublished: postInstantIso(p.publishedAt), wordCount: wordCount(p.body),
         about: { '@type': 'Place', name: 'Nassau, The Bahamas', address: { addressLocality: 'Nassau', addressCountry: 'BS' } },
       })
       expect(article.image[0], p.slug).toBe(`${SITE_ORIGIN}${p.image}`)
-      expect(crumbs.itemListElement.map((c: { name: string }) => c.name), p.slug).toEqual(['Home', 'The MAPL Tours Journal', p.title])
+      expect(crumbs.itemListElement.map((c: { name: string }) => c.name), p.slug).toEqual(['Home', 'The MAPL Tours Bahamas Journal', p.title])
       const asked = block(p, 'faq')[0].items
       expect(faq.mainEntity.map((q: { name: string }) => q.name), p.slug).toEqual(asked.map((x) => x.q))
       for (const q of faq.mainEntity) expect(q.acceptedAnswer.text, p.slug).not.toMatch(/\]\(/)

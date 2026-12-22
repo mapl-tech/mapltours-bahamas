@@ -11,7 +11,7 @@ import { NextRequest } from 'next/server'
 const SECRET = 'pi_gift123_secret_abcDEF456'
 // A card id as the database makes them: a UUID. Since Dec 12 2026 nothing else is looked up (lib/uuid).
 const CARD_ID = '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b'
-const state = vi.hoisted(() => ({ created: 0, status: 'succeeded' as string, kind: 'bs_gift_card', cardId: '', fail: null as null | { type: string } }))
+const state = vi.hoisted(() => ({ created: 0, status: 'succeeded' as string, kind: 'bs_gift_card', cardId: '', fail: null as null | { type: string }, unread: 0 }))
 
 vi.mock('stripe', () => ({
   default: class {
@@ -34,7 +34,8 @@ vi.mock('@/lib/supabase/service', () => ({
       const chain: Record<string, unknown> = {}
       chain.select = () => chain
       chain.eq = () => chain
-      chain.maybeSingle = async () => ({
+      chain.maybeSingle = async () => state.unread-- > 0 ? { data: null, error: { message: 'statement timeout' } } : ({
+        error: null,
         data: { code: 'MAPL-ACDE-FHJK', initial_amount: 100, balance: 100, currency: 'usd', status: 'active', recipient_email: 'friend@example.com', expires_at: null, delivered_at: null },
       })
       return chain
@@ -58,6 +59,19 @@ beforeEach(() => {
   state.kind = 'bs_gift_card'
   state.cardId = CARD_ID
   state.fail = null
+  state.unread = 0
+})
+
+test('paid for, and our own copy cannot be read: asked once more, and then never "we could not find that gift card"', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  state.unread = 1
+  expect((await reveal(addProof('', SECRET))).status).toBe(200)
+  state.unread = 2
+  const res = await reveal(addProof('', SECRET))
+  expect(res.status).toBe(503)
+  const { error } = await res.json()
+  expect(error).toMatch(/^Your payment went through, and the gift card is on its way by email\./)
+  expect(error).not.toMatch(/find that gift card/)
 })
 
 describe('the gift code reveal', () => {

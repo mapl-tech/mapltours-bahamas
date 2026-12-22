@@ -6,7 +6,7 @@ import { operatorAlertRecipients, tourOperatorEmail } from '@/lib/email/send'
  * here, so both may name the same address; but a second company could run either, and then a tour guest's name, hotel
  * and phone must never reach the ride inbox, nor a ride guest's the tour inbox. lib/email/send
  * operatorAlertRecipients routes by the booking's kind; its callers are the webhook and lib/email/booking.ts (by
- * booking type), the tour checkout's gift-covered page ('tour'), the hourly paid-but-pending digest ('ops') and the
+ * booking type), the hourly paid-but-pending digest and the alert that an email could not be sent ('ops'), and the
  * cancellation stand-down (by booking type).
  */
 

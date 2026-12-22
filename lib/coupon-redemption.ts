@@ -7,17 +7,18 @@ import { normalizeEmail } from '@/lib/coupons'
  *
  * Nothing is reserved while a booking is pending; the code is counted once,
  * when the booking is PAID, so an abandoned checkout never locks a code.
- * Two things make that safe under redelivery and races:
  *
- *  - the redemption row is inserted FIRST, under the unique index on
- *    booking_id, so a redelivered webhook (or the in-request settle running
- *    twice) finds 23505 and stops: one booking counts once;
- *  - the use count moves by a compare-and-swap that names the value it read,
- *    so two bookings paying the same code at the same instant cannot both
- *    turn 0 into 1 and lose one. If the swap keeps losing, or the code was
- *    already at its limit (two checkouts priced it before either paid), the
- *    booking still keeps the discount it was charged with; the admin sees the
- *    extra use on the desk and the log says CRITICAL.
+ * The ledger row and the count are one step in the database (coupon_use,
+ * migration 049), once for a booking: a redelivered webhook, or a call asked
+ * again because its answer was lost, finds the row and counts nothing. They
+ * were two writes from here, and one lost between them left a code that could
+ * be used once more than it allows. A code already at its limit (two checkouts
+ * priced it before either paid) is counted all the same: the booking keeps the
+ * discount it was charged with, the admin sees the extra use on the desk and
+ * the log says CRITICAL.
+ *
+ * A trip its gift card pays for in full counts its code inside gift_pay
+ * (lib/gift-redemption payWithGift), by the same function.
  */
 
 type DB = ReturnType<typeof createServiceClient>
@@ -36,41 +37,18 @@ export type CouponConsumeResult =
   | { ok: false; message: string }
 
 export async function consumeCoupon(supabase: DB, input: CouponConsumeInput): Promise<CouponConsumeResult> {
-  // 1. The ledger row, once per booking.
-  const { error: insErr } = await supabase.from('coupon_redemptions').insert({
-    coupon_id: input.couponId,
-    booking_id: input.bookingId,
+  const args = {
+    p_coupon: input.couponId,
+    p_booking: input.bookingId,
     // Lowercased and trimmed: the per-address limit counts this column with
     // an equality, so the same person typing Jane@ and jane@ is one person.
-    email: normalizeEmail(input.email) || null,
-    amount: input.amount,
-  })
-  if (insErr) {
-    if (insErr.code === '23505') return { ok: true, alreadyCounted: true, overRedeemed: false }
-    return { ok: false, message: `ledger insert failed: ${insErr.message}` }
+    p_email: normalizeEmail(input.email) || null,
+    p_amount: input.amount,
   }
-
-  // 2. The use count, by compare-and-swap.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: row, error: readErr } = await supabase
-      .from('coupons')
-      .select('uses, max_uses')
-      .eq('id', input.couponId)
-      .maybeSingle()
-    if (readErr) return { ok: false, message: `coupon read failed: ${readErr.message}` }
-    if (!row) return { ok: false, message: 'coupon vanished' }
-
-    const uses = Number(row.uses)
-    const { data: swapped, error: swapErr } = await supabase
-      .from('coupons')
-      .update({ uses: uses + 1, updated_at: new Date().toISOString() })
-      .eq('id', input.couponId)
-      .eq('uses', uses)
-      .select('id')
-      .maybeSingle()
-    if (swapErr) return { ok: false, message: `coupon swap failed: ${swapErr.message}` }
-    // A NULL max_uses is unlimited: never over-redeemed.
-    if (swapped) return { ok: true, alreadyCounted: false, overRedeemed: row.max_uses != null && uses + 1 > Number(row.max_uses) }
-  }
-  return { ok: false, message: 'coupon use count kept moving underneath the swap' }
+  let { data, error } = await supabase.rpc('coupon_use', args)
+  // Asked once more: a repeat counts nothing twice, and a lost answer is not a lost use.
+  if (error) ({ data, error } = await supabase.rpc('coupon_use', args))
+  if (error) return { ok: false, message: `coupon use not counted: ${error.message}` }
+  if (data === 'no_coupon') return { ok: false, message: 'coupon vanished' }
+  return { ok: true, alreadyCounted: data === 'already', overRedeemed: data === 'over' }
 }

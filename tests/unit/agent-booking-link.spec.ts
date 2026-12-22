@@ -136,6 +136,22 @@ describe('parseHandoff refuses, with a way forward', () => {
     if (!r.ok) expect(r.reason).toContain(msg)
   })
 
+  test('a link for the ride to the dolphins from the cruise port or the airport is refused with its reason, its page offered', () => {
+    const DOLPHINS = 'ride-to-the-dolphins-and-back'
+    for (const hotel of ['Nassau Cruise Port (Prince George Wharf)', 'cruise terminal', 'Lynden Pindling International Airport (NAS)', 'Nassau airport']) {
+      const r = ride(`tour=${DOLPHINS}&guests=2&date=2027-03-07&hotel=${encodeURIComponent(hotel)}`)
+      expect(r.ok, hotel).toBe(false)
+      if (!r.ok) {
+        expect(r.reason, hotel).toMatch(/^Ride to the Dolphins and Back starts at a hotel or villa only, not at /)
+        expect(r.fallbackPath).toBe(`/experience/${DOLPHINS}`)
+      }
+    }
+    // From a hotel it opens, and a tour that starts at the port is still booked from there.
+    expect(ride(`tour=${DOLPHINS}&guests=2&date=2027-03-07&hotel=${encodeURIComponent('The Coral at Atlantis')}`))
+      .toEqual({ ok: true, handoff: { kind: 'tour', slug: DOLPHINS, guests: 2, date: '2027-03-07', pickupHotel: 'The Coral at Atlantis' } })
+    expect(ride(`tour=${TOUR}&guests=2&date=2027-03-07&hotel=${encodeURIComponent('cruise terminal')}`).ok).toBe(true)
+  })
+
   test('a long hotel name is clipped, never refused', () => {
     const r = ride(`tour=${TOUR}&guests=2&date=2027-03-07&hotel=${'x'.repeat(500)}`)
     expect(r.ok && r.handoff.kind === 'tour' && r.handoff.pickupHotel?.length).toBe(120)

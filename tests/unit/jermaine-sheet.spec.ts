@@ -6,6 +6,7 @@ import { experiences, getSlug, tourOperatorCost, tourPrice, zonesSold, mobileVid
 import { CATALOG } from '@/lib/catalogue'
 import { cardOf, kindOf } from '@/lib/tour-rates'
 import { DESTINATIONS, INCLUDED_PASSENGERS, MAX_TRANSFER_PASSENGERS, ZONES, aliasOf, driverCost, getTransferPrice, searchDestinations } from '@/lib/airport-transfers'
+import { BAG_FEES, TRANSFER_FAQS } from '@/lib/airport-transfers-content'
 import { AIRPORTS, AIRPORT_CODES } from '@/lib/airports'
 import { TOUR_ZONES, TOUR_ZONE_OF_AREA } from '@/lib/tour-zones'
 import { SITE_HOST } from '@/lib/region'
@@ -46,10 +47,13 @@ const PER_HOUR = site.rides.hourly.perHour
 const hoursOf = (kind: string) => Math.max(...Array.from(site.tours.kinds.find((k) => k.name === kind)!.hours.matchAll(/\d+/g), (m) => Number(m[0])))
 
 describe('every tour is the one of his it says it is', () => {
-  it('3 tours, ids 201 to 203: both of the tours on his page, and his car by the hour, none left out', () => {
-    expect(experiences.map((e) => e.id)).toEqual([201, 202, 203])
-    expect(plan.tours.map((t) => t.id)).toEqual([201, 202, 203])
-    expect(copy.tours.map((t) => t.id)).toEqual([201, 202, 203])
+  it('4 tours, ids 201 to 204: both of the tours on his page, his car by the hour, and the ride to the dolphins his page suggests', () => {
+    expect(experiences.map((e) => e.id)).toEqual([201, 202, 203, 204])
+    expect(plan.tours.map((t) => t.id)).toEqual([201, 202, 203, 204])
+    expect(copy.tours.map((t) => t.id)).toEqual([201, 202, 203, 204])
+    // Owner, Dec 20 2026: the dolphins as a drop-off and a pickup, two of his hours ("Drop-off and pickup, $120").
+    expect(planOf(204).name).toBe('A journey to the dolphin sanctuary')
+    expect([planOf(204).rateUsd, planOf(204).tierMax]).toEqual([100, 7])
     for (const k of site.tours.kinds) expect(plan.tours.some((t) => t.name === k.name), k.name).toBe(true)
     expect(planOf(203).name).toBe('Car or small van by the hour')
     for (const t of plan.tours) {
@@ -104,14 +108,31 @@ describe('every tour is the one of his it says it is', () => {
       expect(tour(t.id).price, t.name).toBe(Math.ceil((t.rateUsd * 1.15 + 0.3) / (1 - 0.037)))
       for (let n = 2; n <= 12; n++) expect(tourPrice(tour(t.id).pricing, n, ZONE)).toBeLessThanOrEqual(tourPrice(tour(t.id).pricing, 1, ZONE) * n)
     }
-    expect(experiences.map((e) => e.price)).toEqual([180, 299, 240])
+    expect(experiences.map((e) => e.price)).toEqual([180, 299, 240, 120])
   })
 
   it('the duration is his, rounded up to the hour; the driver\'s is the hours its price buys', () => {
     expect(tour(201).duration).toBe(`${hoursOf('Regular sightseeing tour')} hrs`)
     expect(tour(202).duration).toBe(`${hoursOf('Combination tour')} hrs`)
     expect(tour(203).duration).toBe(`${planOf(203).rateUsd / PER_HOUR} hrs`)
-    expect(experiences.map((e) => e.duration)).toEqual(['2 hrs', '5 hrs', '4 hrs'])
+    // The ride to the dolphins buys two of his hours, there and back; its length is the guests' outing, the most of
+    // Blue Lagoon Island's four to six hours with the boat as Dolphin Encounters' own FAQ gives them.
+    expect(planOf(204).rateUsd / PER_HOUR).toBe(2)
+    expect(tour(204).duration).toBe('6 hrs')
+    expect(experiences.map((e) => e.duration)).toEqual(['2 hrs', '5 hrs', '4 hrs', '6 hrs'])
+  })
+
+  it('bags are as his page gives them: two carry-on pieces each, then a fee a piece and for a golf bag', () => {
+    // lib/airport-transfers-content BAG_FEES is typed (the record names him and that file ships to the browser): held here.
+    expect(site.rides.luggage).toMatchObject({ included: '2 carry-on pieces per passenger', eachExtraPiece: BAG_FEES.eachExtraPiece, golfBag: BAG_FEES.golfBag })
+    expect(BAG_FEES.includedPieces).toBe(2)
+    expect(TRANSFER_FAQS.find((f) => /luggage/i.test(f.q))!.a).toContain('Two carry-on pieces per guest are included.')
+  })
+
+  it('Lucaya National Park is asked of him, not sold: his home page names it only as a place to go, on Grand Bahama', () => {
+    // The owner, Dec 20 2026: leave it off until he confirms it and its price.
+    expect(site.questions.some((q) => /Lucaya National Park/.test(q) && /Grand Bahama/.test(q) && /does not sell Lucaya/.test(q))).toBe(true)
+    for (const e of experiences) expect(`${e.title} ${e.description}`, e.title).not.toMatch(/Lucaya|Grand Bahama/i)
   })
 })
 
@@ -128,7 +149,9 @@ describe('our own words for each tour', () => {
       expect(e, c.title).toMatchObject({
         title: c.title, destination: c.destination, parish: c.province, seoTitle: c.seoTitle, seoLead: c.seoLead, category: c.category, emoji: c.emoji, duration: c.duration,
         description: c.description, tags: c.tags, highlights: c.highlights, about: c.about, included: c.included, notIncluded: c.notIncluded, bring: c.bring,
-        additionalInfo: c.additionalInfo.map(shared), fromHotel: copy.common.fromHotel, meetingPoint: copy.common.meetingPoint, kind: 'single', rating: 0, reviews: 0,
+        additionalInfo: c.additionalInfo.map(shared), kind: 'single', rating: 0, reviews: 0,
+        // A tour's own pickup lines where it has them (the ride to the dolphins), else the shared ones.
+        fromHotel: (c as { fromHotel?: string }).fromHotel ?? copy.common.fromHotel, meetingPoint: (c as { meetingPoint?: string }).meetingPoint ?? copy.common.meetingPoint,
       })
       expect(e.fitness, c.title).toBe((c as { fitness?: string }).fitness)
     }
@@ -153,7 +176,11 @@ describe('our own words for each tour', () => {
   })
 
   it('every tour picks up at hotels, the airport and the cruise port, and says what a cruise guest should send', () => {
-    for (const e of experiences) {
+    // But the ride to the dolphins, which starts at a hotel or villa: Dolphin Encounters asks cruise guests to book
+    // through their ship (its own FAQ, read Dec 20 2026), and the page says so.
+    expect(tour(204).fromHotel).toBe('Pickup at hotels and villas in Nassau, on Cable Beach and on Paradise Island.')
+    expect(tour(204).additionalInfo?.join(' ')).toMatch(/book through their ship, so this ride starts at a hotel or villa/)
+    for (const e of experiences.filter((x) => x.id !== 204)) {
       expect(e.fromHotel, e.title).toContain(`at ${AIRPORTS.NAS.short} (NAS)`)
       expect(e.fromHotel, e.title).toContain('at the Nassau Cruise Port')
       expect(e.additionalInfo?.join(' '), e.title).toMatch(/all-aboard time/)
@@ -224,6 +251,8 @@ describe("each tour's pictures and clip, chosen for it (with the photographs)", 
   })
 
   it('its clip: one take of real footage, four files listed for this tour, six to twelve seconds', () => {
+    // The ride to the dolphins (204) since Dec 20 2026: Blue Lagoon Island's dolphins, from a guest's film.
+    expect(planOf(204).video).toBe('/media/partners/jenni-ramsey/shorts/dolphin-leaps-blue-lagoon-island.mp4')
     for (const t of plan.tours) {
       const e = tour(t.id)
       expect(e.video, `${e.title}: no clip`).toMatch(/^\/media\/partners\/[a-z0-9-]+\/shorts\/[a-z0-9-]+\.mp4$/)

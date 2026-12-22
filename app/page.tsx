@@ -1,13 +1,11 @@
 import type { Metadata } from 'next'
 import FeedView from '@/components/FeedView'
 import { cheapestFare } from '@/lib/airport-transfers'
-import { TRANSFER_AREAS, areaFares, areaName, areaPath } from '@/lib/transfer-areas'
-import { AREA_PHOTOS } from '@/lib/images'
+import { POPULAR_PLACES } from '@/lib/popular-places'
 import { pageMetadata } from '@/lib/page-metadata'
 import { homeCard, shareImage } from '@/lib/og/card-data'
 import { HOME_TITLE, homeDescription } from '@/lib/seo-copy'
 import { BRAND, SITE_ORIGIN } from '@/lib/region'
-import { BLOG_POSTS } from '@/lib/blog'
 import { ORGANIZATION_ID, WEBSITE_ID } from '@/lib/structured-data'
 
 // The brand first, then what it sells (title.absolute: no suffix after it), and a description whose every figure is
@@ -41,27 +39,12 @@ const WEBSITE_LD = {
   },
 }
 
-// Read on the server from the fare card: each part of the island with its photo, its page and its lowest one-way fare.
-const AREAS = TRANSFER_AREAS.map((a) => ({
-  name: areaName(a),
-  href: areaPath(a),
-  image: AREA_PHOTOS[a.slug].src,
-  imagePosition: AREA_PHOTOS[a.slug].position,
-  fromUsd: areaFares(a).oneWay.min,
-}))
-
-/** The guides a guest planning the trip reads first, by address; one that is gone is simply not shown. */
-const GUIDE_SLUGS = ['nassau-airport-transfer-prices', 'one-day-in-nassau-from-a-cruise-ship', 'where-to-stay-nassau']
-const GUIDES = GUIDE_SLUGS.flatMap((slug) => {
-  const p = BLOG_POSTS.find((x) => x.slug === slug)
-  return p ? [{ href: `/blog/${p.slug}`, title: p.title, image: p.image, imagePosition: p.imagePosition ?? '50% 50%', readTime: p.readTime }] : []
-})
 
 export default function Home() {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(WEBSITE_LD) }} />
-      <FeedView rideFrom={cheapestFare('one_way')} areas={AREAS} guides={GUIDES} />
+      <FeedView rideFrom={cheapestFare('one_way')} places={POPULAR_PLACES} />
     </>
   )
 }

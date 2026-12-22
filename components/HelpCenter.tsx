@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState, useMemo } from 'react'
+import { useId, useState, useMemo, useRef } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { CalendarDays, RotateCcw, Sparkles, CreditCard, UserRound, Mail, Search, Plane, ChevronRight } from 'lucide-react'
@@ -86,8 +86,22 @@ export default function HelpCenter() {
   const [openIndex, setOpenIndex] = useState<number | null>(0)
   const [search, setSearch] = useState('')
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
 
-  const activeCat = categories.find((c) => c.id === activeCategory)!
+  const choose = (id: string) => { setActiveCategory(id); setOpenIndex(0) }
+  /** The tabs' own keys (WAI-ARIA tabs): the arrows move along the row and round its ends, Home and End to the first and last. */
+  const onTabKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const last = categories.length - 1
+    const to = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1)
+      : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1)
+        : e.key === 'Home' ? 0
+          : e.key === 'End' ? last
+            : null
+    if (to === null) return
+    e.preventDefault()
+    choose(categories[to].id)
+    tabRefs.current[to]?.focus()
+  }
 
   // Search across all categories
   const searchResults = useMemo(() => {
@@ -249,18 +263,25 @@ export default function HelpCenter() {
           <>
             {/* Category tabs, wrapping onto a second row rather than scrolling: in one scrolling row with no scrollbar
                 the last one ("Your Account") was out of reach at 1440 for anyone without a trackpad (Dec 12 2026). */}
-            <div style={{
+            <div role="tablist" aria-label="Help topics" style={{
               display: 'flex', flexWrap: 'wrap', gap: 8,
               paddingTop: 36, paddingBottom: 8,
             }}>
-              {categories.map((cat) => {
+              {categories.map((cat, i) => {
                 const active = activeCategory === cat.id
                 return (
                   <button
                     key={cat.id}
+                    ref={(el) => { tabRefs.current[i] = el }}
+                    id={`help-tab-${cat.id}`}
                     type="button"
-                    aria-pressed={active}
-                    onClick={() => { setActiveCategory(cat.id); setOpenIndex(0) }}
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`help-panel-${cat.id}`}
+                    // One stop in the Tab order, the chosen topic; the arrows move between them.
+                    tabIndex={active ? 0 : -1}
+                    onClick={() => choose(cat.id)}
+                    onKeyDown={(e) => onTabKey(e, i)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: 8,
                       padding: '10px 20px', minHeight: 44,
@@ -284,20 +305,35 @@ export default function HelpCenter() {
               })}
             </div>
 
-            {/* FAQ accordion */}
-            <div style={{ paddingTop: 16 }}>
-              <div style={{ borderTop: '1px solid var(--border)' }}>
-                {activeCat.faqs.map((faq, i) => (
-                  <AccordionItem
-                    key={faq.q}
-                    q={faq.q}
-                    a={faq.a}
-                    open={openIndex === i}
-                    onToggle={() => setOpenIndex(openIndex === i ? null : i)}
-                  />
-                ))}
-              </div>
-            </div>
+            {/* Every topic's answers, each in its own panel, all of them in the page's HTML and the ones not chosen
+                hidden: app/help/page.tsx marks up every answer as FAQPage, and a reader that runs no script (a search
+                engine, an AI crawler) saw only the first topic's, never the cancellation, refund or cruise answers
+                (Dec 20 2026). */}
+            {categories.map((cat) => {
+              const active = activeCategory === cat.id
+              return (
+                <div
+                  key={cat.id}
+                  id={`help-panel-${cat.id}`}
+                  role="tabpanel"
+                  aria-labelledby={`help-tab-${cat.id}`}
+                  hidden={!active}
+                  style={{ paddingTop: 16 }}
+                >
+                  <div style={{ borderTop: '1px solid var(--border)' }}>
+                    {cat.faqs.map((faq, i) => (
+                      <AccordionItem
+                        key={faq.q}
+                        q={faq.q}
+                        a={faq.a}
+                        open={active && openIndex === i}
+                        onToggle={() => setOpenIndex(openIndex === i ? null : i)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
           </>
         )}
 

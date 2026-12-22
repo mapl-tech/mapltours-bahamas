@@ -1,10 +1,39 @@
 import { Backpack, BadgeDollarSign, CalendarX, Check, HelpCircle, Info, MapPin, Users, X } from 'lucide-react'
-import type { Experience } from '@/lib/experiences'
+import { tourPrice, type Experience } from '@/lib/experiences'
 import { CANCELLATION_SUMMARY } from '@/lib/refund-pricing'
 import { pauseNotice } from '@/lib/tour-pause'
 import { INCLUDED_WORDS } from '@/lib/airport-transfers'
-import { cruiseLine, goodToKnowLines, minGuestsLine, priceRuleLines, tourFaqs, tourPriceFacts } from '@/lib/tour-facts'
+import {
+  MAX_TOUR_GUESTS, cruiseLine, extraTourGuestSentence, goodToKnowLines, minGuestsLine, picksUpAtPort, priceRuleLines, tourFaqs, tourPriceFacts,
+} from '@/lib/tour-facts'
 import styles from './TourFacts.module.css'
+
+/** The catalogue's price line ends "Each guest after that adds a little.": the figure stands in its place (extraGuestLine). */
+const VAGUE_EXTRA_GUESTS = /\s*Each guest after that adds a little\.$/
+
+/**
+ * What each guest past the party a tour's price covers adds, as lib/tour-facts extraTourGuestSentence says it ("Each
+ * guest after 5 adds $35 to $36, up to 12 in all; a bigger group is priced by email."), in the guest's language and
+ * currency where the details dialog and the reel pass theirs. Null where that sentence is null (a tour priced by the
+ * head, or one that takes no more than its own party). The amounts are what checkout charges (tourPrice), stepped as
+ * extraTourGuestUsd steps them, so a currency can show them: tests/unit/tour-pickup-copy.spec holds the English to that
+ * helper's sentence, word for word.
+ */
+export function extraGuestLine(
+  exp: Pick<Experience, 'pricing'>,
+  t: (s: string) => string = (s) => s,
+  formatPrice: (usd: number) => string = (usd) => `$${usd}`,
+): string | null {
+  if (!extraTourGuestSentence(exp)) return null
+  const p = exp.pricing
+  const steps = Array.from({ length: MAX_TOUR_GUESTS - p.tierMax }, (_, i) => tourPrice(p, p.tierMax + i + 1) - tourPrice(p, p.tierMax + i))
+  const [low, high] = [formatPrice(Math.min(...steps)), formatPrice(Math.max(...steps))]
+  const price = low === high ? low : `${low} ${t('to')} ${high}`
+  return t('Each guest after {n} adds {price}, up to {max} in all; a bigger group is priced by email.')
+    .replace('{n}', () => String(p.tierMax))
+    .replace('{price}', () => price)
+    .replace('{max}', () => String(MAX_TOUR_GUESTS))
+}
 
 /**
  * Everything a guest needs before booking a tour, from the catalogue alone (lib/tour-facts): what happens, what the
@@ -35,7 +64,8 @@ export default function TourFacts({
   const paused = pauseNotice(exp.id)
   const price = tourPriceFacts(exp)
   const cruise = cruiseLine(exp)
-  const rules = priceRuleLines(exp)
+  const rules = priceRuleLines(exp).map((l) => l.replace(VAGUE_EXTRA_GUESTS, '')).filter(Boolean)
+  const extra = extraGuestLine(exp, t, formatPrice)
   const notes = goodToKnowLines(exp)
   const faqs = tourFaqs(exp)
   const min = minGuestsLine(exp)
@@ -102,7 +132,9 @@ export default function TourFacts({
           <h3 className={styles.h}><BadgeDollarSign size={16} aria-hidden className={styles.hIcon} />{t('Price')}</h3>
           <p className={styles.p}>
             <strong className={styles.price}>{amount}</strong>{` ${price.unit}`}
-            {price.areas.length === 1 ? `, with pickup anywhere in ${price.areas[0].label}.` : '.'}
+            {/* Anywhere for a tour that starts at the airport and the cruise port too; the ride to the dolphins starts at a
+                hotel or villa only (lib/tour-facts picksUpAtPort). */}
+            {price.areas.length === 1 ? `, with pickup ${picksUpAtPort(exp) ? 'anywhere' : 'at any hotel or villa'} in ${price.areas[0].label}.` : '.'}
             {min ? ` ${min}` : ''}
           </p>
           {price.areas.length > 1 ? (
@@ -113,6 +145,7 @@ export default function TourFacts({
             </ul>
           ) : null}
           {rules.map((r) => <p key={r} className={styles.p}>{r}</p>)}
+          {extra ? <p className={styles.p}>{extra}</p> : null}
         </div>
       ) : null}
 

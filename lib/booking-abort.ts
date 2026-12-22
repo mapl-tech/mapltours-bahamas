@@ -47,9 +47,15 @@ export async function abortPendingBooking(
   intents: IntentControls,
   bookingId: string,
   attachedPaymentId: string | null,
-  releaseGift: (id: string) => Promise<void> = (id) => releaseGiftClaim(supabase, id),
+  releaseGift: (id: string) => Promise<unknown> = (id) => releaseGiftClaim(supabase, id),
+  /** The name of the request that asks: a row a newer request has taken over is left to it, payment and all. */
+  attempt: string | null = null,
 ): Promise<AbortOutcome> {
   try {
+    if (attempt) {
+      const { data: row, error } = await supabase.from('bookings').select('attempt_id').eq('id', bookingId).maybeSingle()
+      if (error || row?.attempt_id !== attempt) return 'kept'
+    }
     if (attachedPaymentId) {
       const dead = await proveIntentDead(intents, attachedPaymentId)
       if (!dead) {
@@ -65,11 +71,12 @@ export async function abortPendingBooking(
     // and the stale-sweep claim. The hop through 'canceled' (rather than a
     // direct guarded DELETE) exists so the gift release below still finds
     // the redemption row by booking_id — the FK nulls it on delete.
-    const flipQ = supabase
+    const flipAll = supabase
       .from('bookings')
       .update({ status: 'canceled' })
       .eq('id', bookingId)
       .in('status', ['pending', 'failed'])
+    const flipQ = attempt ? flipAll.eq('attempt_id', attempt) : flipAll
     const { data: claimed, error: flipErr } = await (attachedPaymentId
       ? flipQ.eq('stripe_payment_id', attachedPaymentId)
       : flipQ.is('stripe_payment_id', null)

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 import Stripe from 'stripe'
 // vi.mock calls are hoisted above this import by vitest, so the handler loads over the fakes.
 import { POST } from '@/app/api/webhooks/stripe/route'
+import { PAYMENT_SITE } from '@/lib/payment-labels'
 
 /**
  * Drives the real Stripe webhook handler with events signed exactly the way
@@ -45,9 +46,15 @@ const state = vi.hoisted(() => ({
   timeline: [] as string[],
   reporterDelayMs: 15,
   settled: [] as string[],
+  /** The gift card's money had gone to another trip by the time this one settled. */
+  overspent: false,
   released: [] as string[],
+  /** Steps of a payment the database will not take, once each: 'gift card', 'code'. */
+  refuses: [] as string[],
+  /** Gift value handed back by a refund: the booking and the dollars. */
+  credited: [] as [string, number][],
   cancellations: [] as { id: string; source?: string }[],
-  cancellationResult: { customer: 'sent', ops: 'sent' } as { customer: string; ops: string },
+  cancellationResult: { customer: 'sent', ops: 'sent' } as { customer: string; ops: string; driver?: string },
   calendarSynced: [] as string[],
   calendarRemoved: [] as string[],
   /** Gift card ids the handler asked to activate, and whether the fake says the card was delivered. */
@@ -66,6 +73,8 @@ const db = vi.hoisted(() => ({
   froms: [] as string[],
   /** A table whose reads answer a database error, as an outage would. */
   failRead: null as string | null,
+  /** The same for its updates. */
+  failUpdate: null as string | null,
 }))
 
 // This site has no default driver (lib/dispatch DEFAULT_DRIVER is null until the owner names one), so a
@@ -100,15 +109,16 @@ vi.mock('@/lib/google-calendar', () => ({
   syncBookingToCalendar: async (b: { id: string }) => { state.calendarSynced.push(b.id); return { ok: true } },
   removeBookingFromCalendar: async (id: string) => { state.calendarRemoved.push(id); return { ok: true } },
 }))
+const refused = vi.hoisted(() => (what: string) => { const i = state.refuses.indexOf(what); if (i >= 0) state.refuses.splice(i, 1); return i >= 0 })
 vi.mock('@/lib/gift-activation', () => ({
   activateGiftCard: async (id: string) => { state.giftActivated.push(id); return { delivered: state.giftDelivered } },
 }))
 vi.mock('@/lib/gift-redemption', () => ({
-  settleGiftClaim: async (_s: unknown, id: string) => { state.settled.push(id) },
-  releaseGiftClaim: async (_s: unknown, id: string) => { state.released.push(id) },
-  refundToGiftCard: async () => true,
+  settleGiftClaim: async (_s: unknown, id: string, _c: unknown, tellOverspent: () => Promise<void>) => { if (refused('gift card')) return false; state.settled.push(id); if (state.overspent) await tellOverspent(); return true },
+  releaseGiftClaim: async (_s: unknown, id: string) => { if (refused('gift card')) return false; state.released.push(id); return true },
+  refundToGiftCard: async (_s: unknown, _card: string, id: string, amount: number) => { if (refused('gift card')) return false; state.credited.push([id, amount]); return true },
 }))
-vi.mock('@/lib/coupon-redemption', () => ({ consumeCoupon: async () => ({ ok: true, overRedeemed: false }) }))
+vi.mock('@/lib/coupon-redemption', () => ({ consumeCoupon: async () => (refused('code') ? { ok: false, message: 'connection failure' } : { ok: true, overRedeemed: false }) }))
 vi.mock('@/lib/email/send', () => ({
   sendEmail: async (input: SentEmail) => { state.emails.push(input); return state.sendEmail(input) },
   operatorAlertRecipients: (ops: string[]) => ops,
@@ -153,6 +163,7 @@ function builder(table: string) {
   const run = async (): Promise<{ data: Row[]; error: { code?: string; message: string } | null }> => {
     if (notUuid !== null) return { data: [], error: { code: '22P02', message: `invalid input syntax for type uuid: "${notUuid}"` } }
     if (op === 'select' && db.failRead === table) return { data: [], error: { code: '08006', message: 'connection failure' } }
+    if (op === 'update' && db.failUpdate === table) return { data: [], error: { code: '08006', message: 'connection failure' } }
     if (op === 'update' && db.beforeUpdate) await db.beforeUpdate(table, patch)
     // Matched at run time, not build time: a concurrent write that landed
     // while this query was queued is visible, exactly as in Postgres.
@@ -178,6 +189,7 @@ function builder(table: string) {
     in: ch((c: never, v: never) => preds.push((r) => (v as unknown[]).map(String).includes(String(r[c])))),
     is: ch((c: never, v: never) => preds.push((r) => (r[c] ?? null) === v)),
     not: ch((c: never, o: never, v: never) => {
+      if (String(o) === 'is') { preds.push((r) => (r[c] ?? null) !== v); return }
       if (o !== 'in') throw new Error(`fake PostgREST: unsupported not() operator ${o}`)
       const list = String(v).replace(/^\(|\)$/g, '').split(',').map((s) => s.replace(/"/g, ''))
       preds.push((r) => !list.includes(String(r[c])))
@@ -292,6 +304,10 @@ beforeEach(() => {
   state.timeline.length = 0
   state.settled.length = 0
   state.released.length = 0
+  state.refuses.length = 0
+  state.credited.length = 0
+  db.failRead = null
+  db.failUpdate = null
   state.cancellations.length = 0
   state.cancellationResult = { customer: 'sent', ops: 'sent' }
   state.calendarSynced.length = 0
@@ -413,16 +429,21 @@ describe('stripe webhook: payment_intent.succeeded', () => {
     expect(JSON.stringify(alerts[0].react.props)).not.toContain('—')
   })
 
+  // It answered 200 here whatever became of the alert, so a guest charged twice on a day the mail server was down was
+  // known to nobody. Asked for again, the message finds nothing else to do, and the alert has one name (Dec 21 2026).
   it.each([
     ['answers ok:false', () => Promise.resolve({ ok: false, error: 'resend down' })],
     ['throws', () => Promise.reject(new Error('resend exploded'))],
-  ])('still answers Stripe 200 when the double-charge alert send %s', async (_label, failure) => {
+  ])('asks Stripe for the message again when the double-charge alert send %s, and tells ops on the repeat', async (_label, failure) => {
     seedBooking({ status: 'paid', stripe_payment_id: 'pi_first' })
+    const [first, repeat] = deliveries(2, 'payment_intent.succeeded', intent('pi_second'))
     state.sendEmail = failure as typeof state.sendEmail
-    const res = await POST(delivery('payment_intent.succeeded', intent('pi_second')))
-    expect(res.status).toBe(200)
-    expect(opsAlerts()).toHaveLength(1)
-    expect(booking().status).toBe('paid')
+    expect((await POST(first)).status).toBe(500)
+    expect(booking()).toMatchObject({ status: 'paid', stripe_payment_id: 'pi_first' })
+    state.sendEmail = () => Promise.resolve({ ok: true, id: 'em_test' })
+    expect((await POST(repeat)).status).toBe(200)
+    expect(new Set(opsAlerts().map((m) => (m as { dedupe?: string }).dedupe))).toEqual(new Set(['paid-twice/pi_second']))
+    expect(db.writes).toHaveLength(0)
   })
 
   it('does not let a hung alert send hold the webhook past its time box', async () => {
@@ -434,8 +455,121 @@ describe('stripe webhook: payment_intent.succeeded', () => {
     await vi.advanceTimersByTimeAsync(3_900)
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(200)
-    const res = await pending
-    expect(res.status).toBe(200)
+    expect((await pending).status).toBe(500)
+  })
+
+  it('a payment this site made ready for a booking that is gone is told to ops; a stranger\'s is only acknowledged', async () => {
+    const gone = intent('pi_orphan', { metadata: { site: PAYMENT_SITE, booking_id: BOOKING_ID, summary: 'Nassau Sightseeing Tour|2x$90' } })
+    expect((await POST(delivery('payment_intent.succeeded', gone))).status).toBe(200)
+    const [alert] = opsAlerts()
+    expect(alert.subject).toBe('ACTION NEEDED: a payment with no booking, pi_orphan')
+    expect((alert.react.props.lines as string[]).join('\n')).toMatch(/255\.00 USD[\s\S]*Nassau Sightseeing Tour/)
+    expect((await POST(delivery('payment_intent.succeeded', intent('pi_sister', { metadata: { site: 'elsewhere', booking_id: BOOKING_ID } })))).status).toBe(200)
+    expect(opsAlerts()).toHaveLength(1)
+  })
+})
+
+// Every step after a booking is paid is done once however often the message comes, so one the database would not take is
+// no longer only logged: the rest still happen, Stripe is told "not yet", and its repeat does what was left (Dec 21 2026).
+describe('stripe webhook: a paid booking with a step left undone', () => {
+  const withCode = () => intent('pi_current', { metadata: { booking_id: BOOKING_ID, booking_type: 'tour', coupon_id: 'c1', coupon_discount: '9' } })
+
+  it.each([['the gift card mark', 'gift card'], ['the discount code', 'code']])('%s: the emails still go, Stripe is asked again, and nothing is sent twice', async (_label, step) => {
+    seedBooking()
+    state.refuses = [step]
+    const [first, repeat] = deliveries(2, 'payment_intent.succeeded', withCode())
+    expect((await POST(first)).status).toBe(500)
+    expect(booking().status).toBe('paid')
+    expect([guestConfirmations().length, operatorAlerts().length, state.calendarSynced.length]).toEqual([1, 1, 1])
+    expect((await POST(repeat)).status).toBe(200)
+    expect(state.settled).toContain(BOOKING_ID)
+    expect([guestConfirmations().length, operatorAlerts().length]).toEqual([1, 1])
+    expect(paidFlips()).toHaveLength(1)
+  })
+
+  it('a gift card that has paid for two trips is told to the office, and to nobody else', async () => {
+    seedBooking({ gift_card_id: 'g1', gift_card_amount: 100 })
+    state.overspent = true
+    const [only] = deliveries(1, 'payment_intent.succeeded', intent('pi_current'))
+    expect((await POST(only)).status).toBe(200)
+    state.overspent = false
+    const alert = state.emails.find((e) => /two trips/.test(e.subject))!
+    expect(alert).toMatchObject({ to: ['ops@example.com'], subject: `ACTION NEEDED: one gift card paid for two trips, ${REF}` })
+    expect(JSON.stringify(alert.react.props)).toContain('Taken off for the gift card: $100.00')
+  })
+
+  it('the reward it was priced with', async () => {
+    seedBooking()
+    db.tables.user_rewards = [{ id: 'r1', status: 'reserved', used_on_booking_id: BOOKING_ID }]
+    const [first, repeat] = deliveries(2, 'payment_intent.succeeded', intent('pi_current', { metadata: { booking_id: BOOKING_ID, reward_id: 'r1' } }))
+    db.failUpdate = 'user_rewards'
+    expect((await POST(first)).status).toBe(500)
+    db.failUpdate = null
+    expect((await POST(repeat)).status).toBe(200)
+    expect(db.tables.user_rewards[0]).toMatchObject({ status: 'used', used_on_booking_id: BOOKING_ID })
+  })
+
+  /** Fails the reward writes from the nth on, as a database that goes away part-way through. */
+  const fromTheNth = (n: number) => { let seen = 0; db.beforeUpdate = async (t) => { if (t === 'user_rewards' && ++seen === n - 1) db.failUpdate = 'user_rewards' } }
+  const answeringAgain = () => { db.beforeUpdate = null; db.failUpdate = null }
+  const named = () => deliveries(2, 'payment_intent.succeeded', intent('pi_current', { metadata: { booking_id: BOOKING_ID, reward_id: 'r1' } }))
+
+  it('a reward let go before the payment landed, and a database that does not answer: owed, not filed as used elsewhere', async () => {
+    seedBooking()
+    db.tables.user_rewards = [{ id: 'r1', status: 'available', used_on_booking_id: null }]
+    const [first, repeat] = named()
+    fromTheNth(3)
+    expect((await POST(first)).status).toBe(500)
+    expect(db.tables.user_rewards[0].status).toBe('available')
+    answeringAgain()
+    expect((await POST(repeat)).status).toBe(200)
+    expect(db.tables.user_rewards[0]).toMatchObject({ status: 'used', used_on_booking_id: BOOKING_ID })
+  })
+
+  it('a second reward tied to the booking goes back to the guest, at the second asking too, and is never used up with the first', async () => {
+    seedBooking()
+    const both = () => db.tables.user_rewards.map((r) => [r.id, r.status, r.used_on_booking_id])
+    db.tables.user_rewards = [{ id: 'r1', status: 'reserved', used_on_booking_id: BOOKING_ID }, { id: 'r2', status: 'reserved', used_on_booking_id: BOOKING_ID }]
+    const [first, repeat] = named()
+    fromTheNth(2)
+    expect((await POST(first)).status).toBe(500)
+    answeringAgain()
+    // Asked again it found r1 no longer held, took "whatever this booking holds" for the one, and used r2 up as well.
+    expect((await POST(repeat)).status).toBe(200)
+    expect(both()).toEqual([['r1', 'used', BOOKING_ID], ['r2', 'available', null]])
+  })
+
+  it('a charge at the full price uses up nothing: a reward left tied to the booking goes back', async () => {
+    seedBooking()
+    db.tables.user_rewards = [{ id: 'r1', status: 'reserved', used_on_booking_id: BOOKING_ID }]
+    const [only] = deliveries(1, 'payment_intent.succeeded', intent('pi_current'))
+    expect((await POST(only)).status).toBe(200)
+    expect(db.tables.user_rewards[0]).toMatchObject({ status: 'available', used_on_booking_id: null })
+  })
+
+  it('a booking with no lines is not written about: Stripe is asked again, and nothing is marked as sent', async () => {
+    seedBooking()
+    const lines = db.tables.booking_items
+    db.tables.booking_items = []
+    const [first, repeat] = deliveries(2, 'payment_intent.succeeded', intent('pi_current'))
+    expect((await POST(first)).status).toBe(500)
+    expect([guestConfirmations().length, operatorAlerts().length, booking().confirmation_email_sent_at]).toEqual([0, 0, null])
+    db.tables.booking_items = lines
+    expect((await POST(repeat)).status).toBe(200)
+    expect([guestConfirmations().length, operatorAlerts().length]).toEqual([1, 1])
+  })
+
+  it('a confirmation sent again is the same message to the letter, so Resend knows the repeat for one', async () => {
+    // The first was written from the row as it was read, before it was paid: no paid date, and so a different email.
+    seedBooking()
+    const [first, repeat] = deliveries(2, 'payment_intent.succeeded', intent('pi_current'))
+    state.sendEmail = () => Promise.resolve({ ok: false, error: 'timeout' }) // Resend had it, and the answer was slow
+    expect((await POST(first)).status).toBe(500)
+    state.sendEmail = () => Promise.resolve({ ok: true, id: 'em_test' })
+    expect((await POST(repeat)).status).toBe(200)
+    const [a, b] = guestConfirmations()
+    expect(a.react.props.paidAt).toBe(booking().paid_at)
+    expect({ ...b.react.props, subject: b.subject, name: (b as { dedupe?: string }).dedupe }).toEqual({ ...a.react.props, subject: a.subject, name: `booking-confirmed/${BOOKING_ID}` })
   })
 })
 
@@ -502,9 +636,8 @@ describe('stripe webhook: a replaced intent never speaks for the booking', () =>
   // booking's CURRENT intent with that reason (a failed resize, a supersede)
   // before a replacement is attached, and it does not always attach one: a
   // mint or attach failure leaves the row pending on the dead intent. This
-  // event is then the only thing that frees the reward, because the reward
-  // takeover cannot prove an already-canceled holder intent dead (its cancel
-  // throws). So the webhook must act on it; see the notes on finding 6.
+  // event then frees the reward and the gift value without waiting for the
+  // guest's next checkout to end that one.
   it.each(['abandoned', 'duplicate'])(
     'cancels the booking and hands back its gift value and reward when its CURRENT intent is canceled (%s)',
     async (reason) => {
@@ -519,6 +652,44 @@ describe('stripe webhook: a replaced intent never speaks for the booking', () =>
   )
 })
 
+/**
+ * A payment the checkout made ready and could not write onto the booking is canceled there and then, and the guest is
+ * asked to tap again. Stripe's message about it used to end the booking between the two taps: the second was told the
+ * gift card could not be applied, the page took it off, and asked for the full price (Dec 21 2026).
+ */
+describe('stripe webhook: the cancellation of a payment no booking carries', () => {
+  const canceled = (id: string) => delivery('payment_intent.canceled', intent(id, { status: 'canceled', cancellation_reason: 'abandoned', metadata: { booking_id: BOOKING_ID } }))
+
+  it('leaves a booking that carries none yet as it was, with its gift value and its reward', async () => {
+    seedBooking({ stripe_payment_id: null, gift_card_id: 'g1', gift_card_amount: 50 })
+    db.tables.user_rewards = [{ id: 'r1', status: 'reserved', used_on_booking_id: BOOKING_ID }]
+    expect((await POST(canceled('pi_never_attached'))).status).toBe(200)
+    // Nor is the dead payment written onto it, where the next tap would look for a live one.
+    expect(booking()).toMatchObject({ status: 'pending', stripe_payment_id: null })
+    expect([state.released, db.tables.user_rewards[0].status]).toEqual([[], 'reserved'])
+  })
+
+  it('and one given another payment in the moment between reading and writing', async () => {
+    seedBooking({ stripe_payment_id: 'pi_old', gift_card_id: 'g1', gift_card_amount: 50 })
+    db.beforeUpdate = async (table, patch) => { if (table === 'bookings' && patch.status === 'canceled') booking().stripe_payment_id = 'pi_new' }
+    expect((await POST(canceled('pi_old'))).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'pending', stripe_payment_id: 'pi_new' })
+    expect(state.released).toEqual([])
+  })
+
+  it('a payment that went through is written onto a booking that carries none, and never over another', async () => {
+    seedBooking({ stripe_payment_id: null })
+    expect((await POST(delivery('payment_intent.succeeded', intent('pi_orphan', { metadata: { booking_id: BOOKING_ID } })))).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'paid', stripe_payment_id: 'pi_orphan' })
+
+    // A decline for a payment this booking never carried, while the guest's next tap gives it another.
+    seedBooking({ stripe_payment_id: null })
+    db.beforeUpdate = async (table, patch) => { if (table === 'bookings' && patch.stripe_payment_id === 'pi_orphan') booking().stripe_payment_id = 'pi_new' }
+    expect((await POST(delivery('payment_intent.payment_failed', intent('pi_orphan', { status: 'requires_payment_method', metadata: { booking_id: BOOKING_ID } })))).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'pending', stripe_payment_id: 'pi_new' })
+  })
+})
+
 describe('stripe webhook: charge.refunded', () => {
   const charge = (pi: string, over: Row = {}): Row => ({
     id: `ch_${pi}`, object: 'charge', refunded: true, amount: 25500, amount_refunded: 25500,
@@ -530,10 +701,82 @@ describe('stripe webhook: charge.refunded', () => {
     const res = await POST(delivery('charge.refunded', charge('pi_current')))
     expect(res.status).toBe(200)
     expect(booking()).toMatchObject({ status: 'refunded', refund_amount: 255, admin_charge: 0 })
-    expect(db.rpcs).toEqual([{ fn: 'merge_dispatch', args: { p_booking_id: BOOKING_ID, p_patch: { refunded_at: expect.any(String) } } }])
+    expect(db.rpcs).toEqual([{ fn: 'merge_dispatch', args: { p_booking_id: BOOKING_ID, p_patch: { refunded_at: expect.any(String) }, p_only_if_absent: 'refunded_at' } }])
+    expect(booking().refund_settled_at).toEqual(expect.any(String))
     expect(state.cancellations).toEqual([{ id: BOOKING_ID, source: 'dashboard' }])
     expect(state.calendarRemoved).toEqual([BOOKING_ID])
     expect(opsAlerts()).toHaveLength(0)
+  })
+
+  // The office was asked to approve a cancellation and refunded it in the Dashboard instead: 90%, so "not a full refund".
+  // The guest had their money, the trip stayed on, and nobody was told.
+  it('part of the payment, and it covers what a guest who asked to cancel is owed: that is the approval, made at Stripe', async () => {
+    const asked = { status: 'paid', stripe_payment_id: 'pi_current', refund_state: 'requested', refund_quoted_cash: 229.5, refund_quoted_gift: 0 }
+    seedBooking(asked)
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 22950 })))).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'refunded', refund_state: 'approved', refund_amount: 229.5 })
+    expect(state.cancellations).toEqual([{ id: BOOKING_ID, source: 'dashboard' }])
+    expect(state.calendarRemoved).toEqual([BOOKING_ID])
+  })
+
+  const AHEAD = [{ date: '2099-01-10', arrival_at: null, departure_at: null }]
+  const OVER = [{ date: '2025-01-10', arrival_at: null, departure_at: null }]
+
+  // The refunds page has no way back from a no, so the office sent the $229.50 by hand: read as a kindness, the guest had
+  // their money, the trip stayed on, and neither they nor the partner heard a word (a review, Dec 21 2026).
+  it('the office had said no, and then sends what was asked for: the trip is off, and it is told as what Stripe sent', async () => {
+    seedBooking({ status: 'paid', refund_state: 'declined', refund_decided_by: 'admin-1', refund_quoted_cash: 229.5, refund_quoted_gift: 0, booking_items: AHEAD })
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 22950 })))).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'refunded', refund_state: 'approved', refund_decided_by: null, refund_amount: 229.5, admin_charge: 25.5, refund_settled_at: expect.any(String) })
+    expect([state.cancellations, state.calendarRemoved, opsAlerts()]).toEqual([[{ id: BOOKING_ID, source: 'dashboard' }], [BOOKING_ID], []])
+  })
+
+  // With the name of whoever had said no left on it, the guest read "$229.50, less a 10% charge" over a refund of $255.
+  it('or all of it: the guest is told all of it', async () => {
+    seedBooking({ status: 'paid', refund_state: 'declined', refund_decided_by: 'admin-1', refund_quoted_cash: 229.5, refund_quoted_gift: 0 })
+    expect((await POST(delivery('charge.refunded', charge('pi_current')))).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'refunded', refund_decided_by: null, refund_amount: 255, admin_charge: 0 })
+  })
+
+  it.each([
+    ['a kindness while the request waits', { refund_state: 'requested', refund_quoted_cash: 229.5 }, 5000, /Refund the other \$179\.50/],
+    ['a kindness nobody asked for', { refund_state: 'none', refund_quoted_cash: null }, 22950, /taken as a kindness, so the trip goes ahead/],
+    ['a kindness after a no', { refund_state: 'declined', refund_quoted_cash: 229.5 }, 5000, /taken as a kindness, so the trip goes ahead/],
+  ])('part of the payment, for %s: the trip stays on, and the office is told that it does', async (_label, over, cents, words) => {
+    seedBooking({ status: 'paid', stripe_payment_id: 'pi_current', booking_items: AHEAD, ...over })
+    const [first, repeat] = deliveries(2, 'charge.refunded', charge('pi_current', { refunded: false, amount_refunded: cents }))
+    expect((await POST(first)).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'paid', ...over })
+    expect([state.cancellations, state.calendarRemoved]).toEqual([[], []])
+    expect(opsAlerts().map((m) => m.subject)).toEqual([`${REF}: part of a payment was refunded, and the trip is still on`])
+    expect(opsAlerts()[0].react.props.body).toMatch(words)
+    expect((opsAlerts()[0].react.props.lines as string[]).join('\n')).toContain(`Refunded so far: $${(cents / 100).toFixed(2)} of $255.00`)
+    // Said again under the same name, which the mail service drops; more sent back is another.
+    await POST(repeat)
+    await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: cents + 100 })))
+    const names = opsAlerts().map((m) => (m as unknown as { dedupe: string }).dedupe)
+    expect(names).toEqual([`part-refunded/pi_current/${cents}`, `part-refunded/pi_current/${cents}`, `part-refunded/pi_current/${cents + 100}`])
+  })
+
+  it.each([
+    ['nobody asked', { refund_state: 'none' }],
+    ['the office had said no', { refund_state: 'declined', refund_quoted_cash: 229.5 }],
+  ])('part of the payment, after the trip (%s): a kindness, and nothing to tell anybody', async (_label, over) => {
+    seedBooking({ status: 'paid', booking_items: OVER, ...over })
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 22950 })))).status).toBe(200)
+    expect([booking().status, state.cancellations, opsAlerts()]).toEqual(['paid', [], []])
+  })
+
+  it('the office could not be told that the trip is still on: Stripe is asked to say it again', async () => {
+    seedBooking({ status: 'paid', booking_items: AHEAD, refund_state: 'none' })
+    state.sendEmail = () => Promise.resolve({ ok: false, error: 'resend down' })
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 5000 })))).status).toBe(500)
+  })
+
+  it('whether anybody asked cannot be read: Stripe is asked to say it again', async () => {
+    seedBooking({ status: 'paid', stripe_payment_id: 'pi_current', refund_state: 'requested', refund_quoted_cash: 229.5 })
+    db.failRead = 'bookings'
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 22950 })))).status).toBe(500)
   })
 
   it('a refund of a stale intent leaves the paid booking alone', async () => {
@@ -548,44 +791,159 @@ describe('stripe webhook: charge.refunded', () => {
     expect(state.calendarRemoved).toHaveLength(0)
   })
 
-  it.each([
-    [{ customer: 'failed', ops: 'sent' }, 'guest email failed, ops stand-down email sent'],
-    [{ customer: 'sent', ops: 'failed' }, 'guest email sent, ops stand-down email failed'],
-  ])('pages ops when a Dashboard refund\'s cancellation emails fail (%o)', async (result, expected) => {
-    seedBooking({ status: 'paid', stripe_payment_id: 'pi_current' })
-    state.cancellationResult = result
-    const res = await POST(delivery('charge.refunded', charge('pi_current')))
-    expect(res.status).toBe(200)
-    expect(booking().status).toBe('refunded')
-    const alerts = opsAlerts()
-    expect(alerts).toHaveLength(1)
-    expect(alerts[0].subject).toBe(`ACTION NEEDED: refund emails undelivered for ${REF}`)
-    expect(alerts[0].react.props.lines).toEqual([`${REF} (${BOOKING_ID}): ${expected}`])
-    expect(JSON.stringify(alerts[0].react.props)).not.toContain('—')
-    // The calendar still clears after the alert.
-    expect(state.calendarRemoved).toEqual([BOOKING_ID])
-  })
-
-  it('still clears the calendar and answers 200 when that ops alert cannot be sent either', async () => {
-    seedBooking({ status: 'paid', stripe_payment_id: 'pi_current' })
-    state.cancellationResult = { customer: 'failed', ops: 'failed' }
-    state.sendEmail = () => Promise.reject(new Error('resend exploded'))
-    const res = await POST(delivery('charge.refunded', charge('pi_current')))
-    expect(res.status).toBe(200)
-    expect(booking().status).toBe('refunded')
-    expect(opsAlerts()).toHaveLength(1)
-    expect(state.calendarRemoved).toEqual([BOOKING_ID])
-  })
+  // Ops used to be paged, "Nothing will retry it", because the booking was already marked and a repeat found nothing to
+  // do. The repeat now does what was left, and the job that finishes things tells ops if it never can (lib/unfinished).
+  it.each([{ customer: 'failed', ops: 'sent' }, { customer: 'sent', ops: 'failed' }, { customer: 'sent', ops: 'sent', driver: 'failed' }, { customer: 'pending', ops: 'sent' }])(
+    'an email of a Dashboard refund that failed (%o): Stripe is asked again, and the repeat finishes it',
+    async (result) => {
+      seedBooking({ status: 'paid', stripe_payment_id: 'pi_current' })
+      state.cancellationResult = result
+      const [first, repeat, third] = deliveries(3, 'charge.refunded', charge('pi_current'))
+      expect((await POST(first)).status).toBe(500)
+      expect(booking()).toMatchObject({ status: 'refunded' })
+      expect(booking().refund_settled_at ?? null).toBeNull()
+      // The calendar is cleared whatever became of the emails.
+      expect(state.calendarRemoved).toEqual([BOOKING_ID])
+      state.cancellationResult = { customer: 'sent', ops: 'sent' }
+      expect((await POST(repeat)).status).toBe(200)
+      expect(booking().refund_settled_at).toEqual(expect.any(String))
+      const asked = state.cancellations.length
+      expect((await POST(third)).status).toBe(200)
+      expect(state.cancellations).toHaveLength(asked)
+    },
+  )
 
   it('a redelivered refund does nothing twice', async () => {
     seedBooking({ status: 'paid', stripe_payment_id: 'pi_current' })
-    state.cancellationResult = { customer: 'failed', ops: 'sent' }
     const evt = deliveries(2, 'charge.refunded', charge('pi_current'))
     expect((await POST(evt[0])).status).toBe(200)
     expect((await POST(evt[1])).status).toBe(200)
     expect(state.cancellations).toHaveLength(1)
-    expect(opsAlerts()).toHaveLength(1)
+    expect(opsAlerts()).toHaveLength(0)
     expect(state.calendarRemoved).toEqual([BOOKING_ID])
+  })
+
+  it('one cut off just after the booking was marked is picked up by the repeat: the gift card share, the emails, the calendar', async () => {
+    seedBooking({ status: 'refunded', refund_state: 'approved', refund_decided_by: null, refund_settled_at: null, refund_amount: 155, gift_card_id: 'g1', gift_card_amount: 100 })
+    const res = await POST(delivery('charge.refunded', charge('pi_current', { amount: 15500, amount_refunded: 15500 })))
+    expect(res.status).toBe(200)
+    expect(state.credited).toEqual([[BOOKING_ID, 100]])
+    expect(state.cancellations).toEqual([{ id: BOOKING_ID, source: 'dashboard' }])
+    expect(booking()).toMatchObject({ admin_charge: 0, refund_settled_at: expect.any(String) })
+  })
+
+  it('a gift card share that would not land is owed, and Stripe is asked again', async () => {
+    seedBooking({ status: 'paid', gift_card_id: 'g1', gift_card_amount: 100 })
+    state.refuses = ['gift card']
+    const [first, repeat] = deliveries(2, 'charge.refunded', charge('pi_current', { amount: 15500, amount_refunded: 15500 }))
+    expect((await POST(first)).status).toBe(500)
+    expect(state.credited).toEqual([])
+    expect((await POST(repeat)).status).toBe(200)
+    expect(state.credited).toEqual([[BOOKING_ID, 100]])
+  })
+
+  // The office lets the 10% go too, days later. The account page went on saying "$229.50 refunded", and $25.50 was kept.
+  it.each([
+    ['approved here', { refund_decided_by: 'admin-1', refund_amount: 229.5 }, { refund_amount: 255, refund_quoted_cash: 255, admin_charge: 0 }],
+    ['made at Stripe', { refund_decided_by: null, refund_amount: 229.5 }, { refund_amount: 255, admin_charge: 0 }],
+    ['approved here, with a gift card in it', { refund_decided_by: 'admin-1', gift_card_id: 'g1', gift_card_amount: 100, refund_amount: 229.5, refund_quoted_cash: 129.5, refund_quoted_gift: 100 }, { refund_amount: 255, refund_quoted_cash: 155, admin_charge: 0 }],
+  ])('the rest of a finished refund sent back later, by hand (%s): our record follows, and nobody is written to again', async (_label, over, want) => {
+    const done = { status: 'refunded', refund_state: 'approved', refund_settled_at: '2026-12-01T00:00:00Z', refund_quoted_cash: 229.5, refund_quoted_gift: 0, admin_charge: 25.5 }
+    seedBooking({ ...done, ...over })
+    const [first, repeat] = deliveries(2, 'charge.refunded', charge('pi_current', { amount_refunded: 'gift_card_id' in over ? 15500 : 25500 }))
+    for (const d of [first, repeat]) expect((await POST(d)).status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'refunded', ...want })
+    expect([state.cancellations, state.credited, opsAlerts()]).toEqual([[], [], []])
+    // In part, too.
+    seedBooking({ ...done, refund_decided_by: 'admin-1', refund_amount: 229.5 })
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 24000 })))).status).toBe(200)
+    expect(booking()).toMatchObject({ refund_amount: 240, admin_charge: 15 })
+    // Stripe's message about the refund itself says nothing new.
+    seedBooking({ ...done, refund_decided_by: 'admin-1', refund_amount: 229.5 })
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 22950 })))).status).toBe(200)
+    expect(booking()).toMatchObject({ refund_amount: 229.5, admin_charge: 25.5 })
+  })
+
+  it('the office\'s own refund is left to the office: Stripe\'s message about it changes nothing', async () => {
+    seedBooking({ status: 'refunded', refund_state: 'approved', refund_decided_by: 'admin-1', refund_settled_at: null, refund_amount: 229.5, refund_quoted_cash: 229.5, refund_quoted_gift: 0 })
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 22950 })))).status).toBe(200)
+    expect([state.cancellations, state.credited, state.calendarRemoved]).toEqual([[], [], []])
+  })
+
+  // The office approved $229.50 and sent the other $25.50 by hand while Approve was still telling everybody. Written
+  // there and then, the guest read either sum; so Stripe is asked again, and by then it is finished (a review, Dec 21 2026).
+  it('more sent by hand while the office\'s own is being finished: asked again, and written down once it is', async () => {
+    const approved = { status: 'refunded', refund_state: 'approved', refund_decided_by: 'admin-1', refund_amount: 229.5, refund_quoted_cash: 229.5, refund_quoted_gift: 0 }
+    seedBooking({ ...approved, refund_settled_at: null })
+    const [first, repeat] = deliveries(2, 'charge.refunded', charge('pi_current'))
+    expect((await POST(first)).status).toBe(500)
+    expect(booking()).toMatchObject({ refund_amount: 229.5 })
+    booking().refund_settled_at = '2026-12-21T17:00:09Z'
+    booking().admin_charge = 25.5
+    expect((await POST(repeat)).status).toBe(200)
+    expect(booking()).toMatchObject({ refund_amount: 255, refund_quoted_cash: 255, admin_charge: 0 })
+    expect([state.cancellations, opsAlerts()]).toEqual([[], []])
+  })
+
+  // $229.50 by hand for a guest who asked, with the mail server down; then the other $25.50 by hand. Once the mail server
+  // was back the guest read $229.50 of a refund of $255 (a review, Dec 21 2026).
+  it('made at Stripe and more sent before it is finished: the guest is told all of it, and that is what is kept', async () => {
+    seedBooking({ status: 'paid', refund_state: 'requested', refund_quoted_cash: 229.5, refund_quoted_gift: 0 })
+    state.cancellationResult = { customer: 'failed', ops: 'failed' }
+    expect((await POST(delivery('charge.refunded', charge('pi_current', { refunded: false, amount_refunded: 22950 })))).status).toBe(500)
+    expect(booking()).toMatchObject({ status: 'refunded', refund_amount: 229.5 })
+    expect(booking().refund_settled_at ?? null).toBeNull()
+    state.cancellationResult = { customer: 'sent', ops: 'sent' }
+    expect((await POST(delivery('charge.refunded', charge('pi_current')))).status).toBe(200)
+    expect(booking()).toMatchObject({ refund_amount: 255, admin_charge: 0, refund_settled_at: expect.any(String) })
+  })
+})
+
+describe('stripe webhook: a gift card whose purchase is refunded', () => {
+  const CARD = '3b9a7c1e-5d2f-4a6b-8c0d-1e2f3a4b5c6d'
+  const refund = () => ({ id: 'ch_gift', object: 'charge', refunded: true, amount: 10000, amount_refunded: 10000, payment_intent: 'pi_gift', metadata: {} })
+  const card = () => db.tables.gift_cards[0]
+  beforeEach(() => { db.tables.gift_cards = [{ id: CARD, code: 'MAPL-ACDE-FHJK', status: 'active', initial_amount: 100, balance: 100, stripe_payment_id: 'pi_gift' }] })
+
+  it('is worth nothing from then on', async () => {
+    expect((await POST(delivery('charge.refunded', refund()))).status).toBe(200)
+    expect(card()).toMatchObject({ status: 'void', balance: 0 })
+    expect(opsAlerts()).toHaveLength(0)
+  })
+
+  // The errors were dropped: Stripe was told all was well, the buyer had their money back, and the card stayed good.
+  it.each([['could not be looked up', 'failRead'], ['could not be voided', 'failUpdate']] as const)('one that %s is asked about again, never left good', async (_label, how) => {
+    const [first, repeat] = deliveries(2, 'charge.refunded', refund())
+    db[how] = 'gift_cards'
+    expect((await POST(first)).status).toBe(500)
+    expect(card().status).toBe('active')
+    db[how] = null
+    expect((await POST(repeat)).status).toBe(200)
+    expect(card()).toMatchObject({ status: 'void', balance: 0 })
+  })
+
+  it('in part: it is still good for all of it, and the office is told', async () => {
+    expect((await POST(delivery('charge.refunded', { ...refund(), refunded: false, amount_refunded: 4000 }))).status).toBe(200)
+    expect(card()).toMatchObject({ status: 'active', balance: 100 })
+    expect(opsAlerts().map((m) => m.subject)).toEqual(['Part of a gift card was refunded, and the card is still good'])
+    expect(opsAlerts()[0].react.props.body).toContain('it can still be spent for $100.00')
+    // A payment that is nobody's here is a sister site's: acknowledged.
+    db.tables.gift_cards = []
+    expect((await POST(delivery('charge.refunded', { ...refund(), refunded: false, amount_refunded: 4100 }))).status).toBe(200)
+    expect(opsAlerts()).toHaveLength(1)
+  })
+
+  it('when it had already paid for a trip, ops hear how much, on the repeat too if the alert did not go', async () => {
+    card().balance = 40
+    db.tables.gift_card_redemptions = [{ id: 'gr1', gift_card_id: CARD, amount: 60, status: 'spent' }, { id: 'gr0', gift_card_id: CARD, amount: 25, status: 'released' }]
+    const [first, repeat] = deliveries(2, 'charge.refunded', refund())
+    state.sendEmail = () => Promise.resolve({ ok: false, error: 'resend down' })
+    expect((await POST(first)).status).toBe(500)
+    state.sendEmail = () => Promise.resolve({ ok: true, id: 'em_test' })
+    expect((await POST(repeat)).status).toBe(200)
+    // From the ledger: the balance is emptied by then.
+    for (const alert of opsAlerts()) expect((alert.react.props.lines as string[]).join('\n')).toMatch(/Already spent: \$60\.00/)
+    expect(opsAlerts()).toHaveLength(2)
   })
 })
 

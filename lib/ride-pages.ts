@@ -52,15 +52,21 @@ export function ridePageTitle(d: TransferDestination): string {
   const fare = ow != null ? `$${ow}` : null
   const name = titleName(ridePageName(d))
   const code = d.airport
+  // Whom the fare covers, where it fits ("$43 for Two", as /transfers' title says it): a bare "$43" reads as a price per
+  // person to a reader or an answer engine. The shorter forms keep the place and the fare.
+  const forTwo = fare ? `${fare} for Two` : null
   const forms = isOtherRow(d)
     ? [
+        ...(forTwo ? [`${name}: Nassau Airport Transfer, ${forTwo}`, `${name}: Transfer from ${code}, ${forTwo}`] : []),
         `${name}: Nassau Airport Transfer${fare ? `, ${fare}` : ''}`,
         `${name}: Transfer from ${code}${fare ? `, ${fare}` : ''}`,
         `${name} from ${code}${fare ? `, ${fare}` : ''}`,
       ]
     : [
+        ...(forTwo ? [`Nassau Airport to ${name}: Private Transfer, ${forTwo}`, `Nassau Airport to ${name}: Private, ${forTwo}`, `Nassau Airport to ${name}: ${forTwo}`] : []),
         `Nassau Airport to ${name}: Private Transfer${fare ? `, ${fare}` : ''}`,
         `Nassau Airport to ${name}${fare ? `: ${fare}` : ''}`,
+        ...(forTwo ? [`${name} Airport Transfer: ${forTwo}`] : []),
         `${name} Airport Transfer${fare ? `: ${fare}` : ''}`,
         `${name} from ${code}${fare ? `: ${fare}` : ''}`,
       ]

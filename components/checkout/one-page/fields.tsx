@@ -146,9 +146,13 @@ export function SelectField({ id, label, value, onChange, error, hint, children,
   )
 }
 
-export function Stepper({ value, min, max, onChange, label }: { value: number; min: number; max: number; onChange: (v: number) => void; label: string }) {
+/** `label` names the buttons ("Fewer passengers"). When a visible question sits beside the stepper
+ *  ("How many people are riding?"), pass its element id as `labelledBy`: the group then carries the
+ *  words the guest reads, so its accessible name is the visible label. Without it the group is
+ *  named by `label`. */
+export function Stepper({ value, min, max, onChange, label, labelledBy }: { value: number; min: number; max: number; onChange: (v: number) => void; label: string; labelledBy?: string }) {
   return (
-    <div role="group" aria-label={label} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+    <div role="group" aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
       <button type="button" className="btn-outline" aria-label={`Fewer ${label.toLowerCase()}`} disabled={value <= min}
         onClick={() => onChange(Math.max(min, value - 1))}
         style={{ width: 44, height: 44, padding: 0, borderRadius: '12px 0 0 12px', fontSize: 19, opacity: value <= min ? 0.45 : 1 }}>−</button>

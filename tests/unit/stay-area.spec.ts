@@ -12,7 +12,7 @@ import { PICKUP_PLACES } from '../../components/checkout/one-page/pickup-places'
 import { CONTACT_EMAIL } from '../../lib/region'
 import {
   shownPrice, orderForArea, needsAreaFirst, minutesFromArea, shownCheckoutZone,
-  notSoldFromLine, askPriceHref, useAreaAsk, onlyZone, elsewhereHref,
+  notSoldFromLine, useAreaAsk, onlyZone, pickupCovered,
 } from '../../lib/stay-area'
 
 /**
@@ -179,7 +179,8 @@ describe('the price a page shows, for a tour sold from several regions (with the
     expect(shownPrice(sightseeing, region('abaco')).notSold).toBe(true)
     expect(shownPrice(sightseeing, 'nassau')).toMatchObject({ exact: true, notSold: false })
     expect(notSoldFromLine(sightseeing.title, region('abaco'))).toBe(`Nassau Sightseeing Tour isn't booked online from Abaco. Write to ${CONTACT_EMAIL} and we will send you a price.`)
-    expect(askPriceHref(sightseeing.title, region('abaco'))).toBe(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Price for Nassau Sightseeing Tour from Abaco')}`)
+    // "Get a price" opens the sheet, which says where the tour IS picked up (elsewhere-sheet.spec).
+    expect(pickupCovered(sightseeing).join(' ')).toContain('Paradise Island')
   })
 })
 
@@ -211,8 +212,8 @@ describe('one area sells every tour (the real catalogue): nothing to ask', () =>
     expect(s().stayArea).toBe('nassau')
   })
 
-  test('a guest staying elsewhere writes for a price, the tour and the area in the subject', () => {
-    expect(elsewhereHref(sightseeing.title, 'nassau')).toBe(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Price for Nassau Sightseeing Tour from outside Nassau & Paradise Island')}`)
+  test('a guest staying elsewhere is told every place the price covers, and asks for one on the page (elsewhere-sheet.spec)', () => {
+    expect(pickupCovered(sightseeing)).toHaveLength(3)
   })
 })
 

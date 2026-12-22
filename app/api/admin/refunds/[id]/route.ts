@@ -2,10 +2,8 @@ import { NextResponse } from 'next/server'
 import Stripe from 'stripe'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { sendCancellationEmails, sendRefundDeclinedEmail } from '@/lib/email/cancellation'
-import { refundToGiftCard } from '@/lib/gift-redemption'
-import { removeBookingFromCalendar } from '@/lib/google-calendar'
-import { REFUND_POLICY_TAG } from '@/lib/refund-pricing'
+import { sendRefundDeclinedEmail } from '@/lib/email/cancellation'
+import { REFUND_COLUMNS, finishRefund, type RefundRow } from '@/lib/refund-finish'
 
 /**
  * Admin decision on a pending cancellation request.
@@ -23,6 +21,12 @@ import { REFUND_POLICY_TAG } from '@/lib/refund-pricing'
  * row. It is not recomputed here: by the time an admin looks, the 48-hour
  * window has often closed, and re-quoting would zero out a request that was
  * perfectly valid when the traveler made it.
+ *
+ * Approving is one write, then everything the refund owes (lib/refund-finish).
+ * If that is cut off half-way, pressing Approve again carries on from where it
+ * stopped, and the job that finishes things does the same on its own
+ * (lib/unfinished): it used to answer "not awaiting a decision" to a booking
+ * whose money had never been sent.
  */
 
 export const runtime = 'nodejs'
@@ -30,60 +34,16 @@ export const dynamic = 'force-dynamic'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
 
-/**
- * The most the ops-calendar cleanup may add to an approval's response. It
- * runs after the money has moved and the emails have gone, and a Google
- * stall (a token fetch plus a timed-out delete is about 7 s) must not push
- * the response past the function limit, which would show the admin an error
- * for a refund that succeeded. The booking's own events sit in the first
- * slots the sweep deletes, so a cut-off run loses only the tail of 404s.
- */
-const CALENDAR_BUDGET_MS = 3_000
-
-/**
- * Take a refunded booking off the shared ops calendar.
- *
- * This route sets status 'refunded' BEFORE it calls Stripe (the claim), so
- * the charge.refunded webhook that follows matches no row it can flip and
- * never reaches its own calendar removal. Without this, ops got "CANCELLED ·
- * stand down" by email while the calendar still showed the pickup with the
- * guest's name, phone and hotel. Best-effort and never a gate: failure is
- * logged for a human and the refund's response goes out regardless.
- */
-async function removeFromOpsCalendar(bookingId: string): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const res = await Promise.race([
-      removeBookingFromCalendar(bookingId),
-      new Promise<{ ok: false; reason: string }>((resolve) => {
-        timer = setTimeout(() => resolve({ ok: false, reason: `no answer within ${CALENDAR_BUDGET_MS} ms` }), CALENDAR_BUDGET_MS)
-      }),
-    ])
-    if (!res.ok && res.reason !== 'not configured') {
-      console.error('[admin-refund] ops calendar event NOT removed, delete it by hand', { booking: bookingId, reason: res.reason })
-    }
-  } catch (err) {
-    console.error('[admin-refund] ops calendar event NOT removed, delete it by hand', {
-      booking: bookingId, error: err instanceof Error ? err.message : String(err),
-    })
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
-}
-
-interface PendingRow {
-  id: string
-  status: string
-  refund_state: string | null
-  stripe_payment_id: string | null
-  total_paid: number | string
-  gift_card_id: string | null
-  gift_card_amount: number | string | null
-  refund_quoted_cash: number | string | null
-  refund_quoted_gift: number | string | null
+interface PendingRow extends RefundRow {
   refund_quoted_amount: number | string | null
   refund_quoted_admin_charge: number | string | null
-  currency: string | null
+}
+
+/** What the office is told about a request with nothing left to decide: the job may have finished it since the page was opened. */
+function decidedWords(b: PendingRow): string {
+  if (b.refund_state === 'approved') return 'This refund was approved already, and the money is on its way back. Reload the page to see it.'
+  if (b.refund_state === 'declined') return 'This request was declined already, and the trip is still on. Reload the page to see it.'
+  return 'Nobody has asked for a refund on this booking.'
 }
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
@@ -112,18 +72,19 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   // 3) Load the pending request.
   const { data, error } = await svc
     .from('bookings')
-    .select('id, status, refund_state, stripe_payment_id, total_paid, gift_card_id, gift_card_amount, refund_quoted_amount, refund_quoted_admin_charge, refund_quoted_cash, refund_quoted_gift, currency')
+    .select(`${REFUND_COLUMNS}, refund_quoted_amount, refund_quoted_admin_charge`)
     .eq('id', params.id)
     .maybeSingle()
-  if (error) return NextResponse.json({ error: 'lookup_failed' }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'lookup_failed', message: 'The database did not answer, so nothing was changed. Try again.' }, { status: 500 })
   if (!data) return NextResponse.json({ error: 'not_found' }, { status: 404 })
 
   const booking = data as unknown as PendingRow
+  // Approved already, and cut off before it was finished.
+  const resume = action === 'approve' && booking.refund_state === 'approved' && booking.status === 'refunded'
+    && !!booking.refund_decided_by && !booking.refund_settled_at
+  if (resume) return finish(booking, true)
   if (booking.refund_state !== 'requested') {
-    return NextResponse.json(
-      { error: 'not_pending', message: `This booking is not awaiting a decision (state: ${booking.refund_state ?? 'none'}).` },
-      { status: 409 },
-    )
+    return NextResponse.json({ error: 'not_pending', message: decidedWords(booking) }, { status: 409 })
   }
 
   const decidedAt = new Date().toISOString()
@@ -142,7 +103,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       .eq('refund_state', 'requested')
       .select('id')
     if (declineErr || !declined?.length) {
-      return NextResponse.json({ error: 'decline_failed' }, { status: 500 })
+      return NextResponse.json({ error: 'decline_failed', message: 'The database did not answer. Reload the page: if the request is still waiting there, decline it again.' }, { status: 500 })
     }
     const emails = await sendRefundDeclinedEmail(booking.id, body.reason ?? null)
     return NextResponse.json({ ok: true, state: 'declined', emails })
@@ -178,12 +139,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   // column here, so capping on stored values alone let the full policy
   // refund go out on top of it and paid out more than was ever captured.
   let refundableCents = storedCapturedCents
+  /** Gone back on this payment already, by hand. */
+  let backCents = 0
   if (booking.stripe_payment_id) {
     try {
       const pi = await stripe.paymentIntents.retrieve(booking.stripe_payment_id, { expand: ['latest_charge'] })
       const charge = pi.latest_charge as Stripe.Charge | null
       if (charge && typeof charge === 'object') {
-        refundableCents = Math.max(0, (charge.amount_captured ?? 0) - (charge.amount_refunded ?? 0))
+        backCents = charge.amount_refunded ?? 0
+        refundableCents = Math.max(0, (charge.amount_captured ?? 0) - backCents)
       }
     } catch (err) {
       // Cannot prove what is refundable, so refuse rather than guess: an
@@ -196,15 +160,25 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     }
   }
 
-  if (cashRefundCents > Math.min(storedCapturedCents, refundableCents)) {
+  // Refunded by hand in the Stripe Dashboard, all that was owed or more: there
+  // is nothing left to send, and everything else this owes still is. It used to
+  // answer "only $18.00 is still refundable" at every press, and the request
+  // could never be closed: the trip stayed on, and nobody was told (Dec 21 2026).
+  const byHand = cashRefundCents > 0 && backCents >= cashRefundCents
+  if (!byHand && cashRefundCents > Math.min(storedCapturedCents, refundableCents)) {
+    const usd = (c: number) => `$${(c / 100).toFixed(2)}`
     return NextResponse.json(
       {
         error: 'quote_exceeds_payment',
-        message: `Only ${(Math.min(storedCapturedCents, refundableCents) / 100).toFixed(2)} is still refundable on this charge (a manual refund may already have been issued).`,
+        message: backCents > 0
+          ? `Stripe has already sent ${usd(backCents)} back on this payment, and this refund is ${usd(cashRefundCents)}. Refund the other ${usd(cashRefundCents - backCents)} in the Stripe Dashboard, then press Approve again: it finishes the rest.`
+          : `This refund is ${usd(cashRefundCents)} and only ${usd(Math.min(storedCapturedCents, refundableCents))} was paid by card. Refund it by hand in the Stripe Dashboard, then press Approve again.`,
       },
       { status: 409 },
     )
   }
+  // What went back is what is recorded, and what the guest is told.
+  const sentCents = byHand ? Math.min(backCents, storedCapturedCents) + (Number.isFinite(giftRefundCents) ? giftRefundCents : 0) : refundCents
 
   // Only a refund that owes cash needs a PaymentIntent. A booking paid for
   // entirely with a gift card legitimately has none.
@@ -222,8 +196,9 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       refund_decided_at: decidedAt,
       refund_decided_by: user.id,
       refunded_at: decidedAt,
-      refund_amount: refundCents / 100,
-      admin_charge: Math.max(0, grossCents - refundCents) / 100,
+      refund_amount: sentCents / 100,
+      ...(byHand ? { refund_quoted_cash: Math.min(backCents, storedCapturedCents) / 100 } : {}),
+      admin_charge: Math.max(0, grossCents - sentCents) / 100,
     })
     .eq('id', booking.id)
     .eq('refund_state', 'requested')
@@ -231,139 +206,55 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   if (claimErr) {
     console.error('[admin-refund] claim failed', booking.id, claimErr.message)
-    return NextResponse.json({ error: 'claim_failed' }, { status: 500 })
+    return NextResponse.json({ error: 'claim_failed', message: 'The database did not answer. Press Approve again: it carries on from where it stopped, and nothing is paid twice.' }, { status: 500 })
   }
   if (!claimed?.length) {
-    return NextResponse.json({ error: 'already_decided' }, { status: 409 })
+    return NextResponse.json({ error: 'already_decided', message: 'Somebody decided this one a moment ago. Reload the page to see how.' }, { status: 409 })
   }
 
-  try {
-    let refundId: string | null = null
-    if (cashRefundCents > 0) {
-      const refund = await stripe.refunds.create(
+  return finish({
+    ...booking, status: 'refunded', refund_state: 'approved', refund_decided_at: decidedAt, refund_decided_by: user.id, refund_amount: sentCents / 100,
+    ...(byHand ? { refund_quoted_cash: Math.min(backCents, storedCapturedCents) / 100 } : {}),
+  }, byHand)
+
+  /** Everything the decision owes, and what the office is told about it. */
+  async function finish(row: PendingRow, again: boolean) {
+    const out = await finishRefund(svc, stripe, row, { again })
+    if (out.state === 'refused') {
+      return NextResponse.json({ error: 'refund_failed', message: 'Stripe refused the refund. The request has been left pending.' }, { status: 502 })
+    }
+    if (out.state === 'unknown') {
+      return NextResponse.json(
         {
-          payment_intent: booking.stripe_payment_id!,
-          amount: cashRefundCents,
-          reason: 'requested_by_customer',
-          metadata: {
-            booking_id: booking.id,
-            approved_by: user.id,
-            // Read from the rule itself (lib/refund-pricing), never typed, so
-            // the record cannot fall behind the rule.
-            policy: REFUND_POLICY_TAG,
-          },
+          error: 'refund_state_unknown',
+          message: out.back
+            ? `Stripe would not send it: $${(out.back / 100).toFixed(2)} has gone back on this payment already, by hand. The booking has been left cancelled. Refund the rest in the Stripe Dashboard, and it finishes by itself within fifteen minutes.`
+            : 'Could not confirm with Stripe whether the refund went through. The booking has been left cancelled. Stripe is asked again every fifteen minutes, and you will be emailed if it still cannot be settled.',
         },
-        { idempotencyKey: `refund:${booking.id}` },
+        { status: 502 },
       )
-      refundId = refund.id
     }
-
-    // Put the gift-funded share back on the card. Done AFTER Stripe so a
-    // failed cash refund releases the claim without having already credited.
-    if (giftRefundCents > 0 && booking.gift_card_id) {
-      const credited = await refundToGiftCard(svc, booking.gift_card_id as string, booking.id, giftRefundCents / 100)
-      if (!credited) {
-        // The cash half already left Stripe, so the booking stays refunded —
-        // rolling back here would strand a refunded charge as 'paid'. But the
-        // traveler is owed store credit that never landed, and reporting
-        // success would bury that forever. refundToGiftCard leaves the
-        // redemption row at 'spent', which IS the durable marker that credit
-        // is still owed; surface it loudly so ops credits by hand.
-        console.error('[admin-refund] CRITICAL: gift credit failed after cash refund', {
-          booking: booking.id, gift_card: booking.gift_card_id, owed: giftRefundCents / 100,
-        })
-        // The guest still gets their receipt (the booking IS cancelled and
-        // any cash has left), but it says the credit is being added, not
-        // that it is available now: ops is putting it on by hand.
-        await sendCancellationEmails(booking.id, { source: 'self-serve', giftCreditPending: true })
-        await removeFromOpsCalendar(booking.id)
-        return NextResponse.json(
-          {
-            error: 'gift_credit_failed',
-            message: `Cash refund of $${(cashRefundCents / 100).toFixed(2)} succeeded, but $${(giftRefundCents / 100).toFixed(2)} of gift-card credit did NOT land. Credit it manually on card ${booking.gift_card_id}.`,
-            cashRefunded: true,
-            refundId,
-            giftCreditOwedCents: giftRefundCents,
-          },
-          { status: 500 },
-        )
-      }
+    if (out.state === 'gift_owed') {
+      return NextResponse.json(
+        {
+          error: 'gift_credit_failed',
+          message: `Cash refund of $${(out.cashCents / 100).toFixed(2)} succeeded, but $${(out.giftCents / 100).toFixed(2)} of gift-card credit has not landed yet. It is tried again every fifteen minutes, and you will be emailed if it still cannot.`,
+          cashRefunded: true,
+          refundId: out.refundId,
+          giftCreditOwedCents: out.giftCents,
+        },
+        { status: 500 },
+      )
     }
-
-    const emails = await sendCancellationEmails(booking.id, { source: 'self-serve' })
-    await removeFromOpsCalendar(booking.id)
     return NextResponse.json({
       ok: true,
       state: 'approved',
-      refundId,
-      refundCents,
-      cashRefundCents,
-      giftRefundCents,
-      currency: booking.currency ?? 'usd',
-      emails,
+      refundId: out.refundId,
+      refundCents: out.cashCents + out.giftCents,
+      cashRefundCents: out.cashCents,
+      giftRefundCents: out.giftCents,
+      currency: row.currency ?? 'usd',
+      emails: out.emails,
     })
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'refund_failed'
-
-    // Before releasing, PROVE the refund did not happen. A network timeout or
-    // a lost response looks identical to a refusal here, and releasing on the
-    // ambiguous case resurrected the booking to 'paid' while the money had
-    // already gone: MAPL pays the refund AND still delivers the trip.
-    if (booking.stripe_payment_id) {
-      try {
-        const existing = await stripe.refunds.list({ payment_intent: booking.stripe_payment_id, limit: 10 })
-        const landed = existing.data.some(
-          (r) => r.status !== 'failed' && r.status !== 'canceled' && r.metadata?.booking_id === booking.id,
-        )
-        if (landed) {
-          console.error('[admin-refund] stripe threw but the refund EXISTS — keeping booking refunded', booking.id, msg)
-          await sendCancellationEmails(booking.id, { source: 'self-serve' })
-          await removeFromOpsCalendar(booking.id)
-          return NextResponse.json(
-            {
-              error: 'refund_uncertain_but_landed',
-              message: 'Stripe returned an error, but the refund is present on the charge. The booking has been left refunded. Verify in the Stripe Dashboard.',
-            },
-            { status: 502 },
-          )
-        }
-      } catch (probeErr) {
-        // Cannot prove either way. Fail CLOSED: leave the booking refunded
-        // rather than resurrecting a trip whose money may already be gone.
-        console.error('[admin-refund] refund state unprovable, leaving booking refunded', booking.id, probeErr instanceof Error ? probeErr.message : probeErr)
-        // The booking ends refunded here too, so the calendar follows it: the
-        // guest asked to cancel, and no webhook will match this row later.
-        await removeFromOpsCalendar(booking.id)
-        return NextResponse.json(
-          {
-            error: 'refund_state_unknown',
-            message: 'Could not confirm with Stripe whether the refund went through. The booking has been left cancelled. Check the Stripe Dashboard before retrying.',
-          },
-          { status: 502 },
-        )
-      }
-    }
-
-    // RELEASE: proven that Stripe never took the money, so put the request
-    // back in the queue rather than stranding a trip as cancelled-unrefunded.
-    console.error('[admin-refund] stripe refund provably failed, releasing claim', booking.id, msg)
-    await svc
-      .from('bookings')
-      .update({
-        status: 'paid',
-        refund_state: 'requested',
-        refund_decided_at: null,
-        refund_decided_by: null,
-        refunded_at: null,
-        refund_amount: null,
-        admin_charge: null,
-      })
-      .eq('id', booking.id)
-      .eq('refund_state', 'approved')
-
-    return NextResponse.json(
-      { error: 'refund_failed', message: 'Stripe refused the refund. The request has been left pending.' },
-      { status: 502 },
-    )
   }
 }

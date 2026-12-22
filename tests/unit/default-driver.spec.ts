@@ -66,17 +66,20 @@ describe('this site: nobody is the default driver yet', () => {
   })
 
   test('the three paths that settle a paid ride stamp only what they are given, and go on when that is nothing', () => {
-    // The webhook, and the two checkouts' path for a booking a gift card covers (no Stripe payment).
-    for (const f of ['app/api/webhooks/stripe/route.ts', 'app/api/transfers/checkout/route.ts', 'app/api/checkout/route.ts']) {
+    // The webhook, and what both checkouts do for a booking a gift card covers (no Stripe payment).
+    for (const [f, onlyWithDetails] of [
+      ['app/api/webhooks/stripe/route.ts', /defaults\s*\n?\s*\?\s*await[\s\S]*: \{ error: null \}/],
+      ['lib/gift-paid.ts', /if \(defaults\) \{\n[^\n]*\.update\(defaults\)/],
+    ] as const) {
       const src = readFileSync(f, 'utf8')
       const at = src.indexOf('await defaultDriverColumns(')
       expect(at, f).toBeGreaterThan(-1)
       const after = src.slice(at, at + 900)
       // An update is made only with details in hand, and no throw follows from having none.
-      expect(after, f).toMatch(/defaults\s*\n?\s*\?\s*await/)
-      expect(after, f).toMatch(/: \{ error: null \}/)
+      expect(after, f).toMatch(onlyWithDetails)
       expect(after, f).not.toMatch(/throw /)
     }
+    for (const f of ['app/api/transfers/checkout/route.ts', 'app/api/checkout/route.ts']) expect(readFileSync(f, 'utf8'), f).toContain('await finishGiftPaid(')
   })
 
   // A paid ride exactly as the webhook leaves it: every driver column null.

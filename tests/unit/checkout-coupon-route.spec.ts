@@ -16,6 +16,8 @@ import { POST } from '@/app/api/checkout/route'
 
 const state = vi.hoisted(() => ({
   coupon: null as Record<string, unknown> | null,
+  /** How the lookup of a code fails, for as many questions as `times`. */
+  couponDown: null as null | { message: string; times: number },
   /** Paid redemptions by this guest's address, what the per-address limit reads. */
   emailUses: 0,
   inserts: [] as { table: string; row: Record<string, unknown> }[],
@@ -57,7 +59,7 @@ vi.mock('@/lib/coupon-redemption', () => ({ consumeCoupon: async () => ({ ok: tr
 function builder(table: string) {
   const ctx: { op: string; row?: Record<string, unknown>; cols?: string; list?: boolean } = { op: 'select' }
   const resolve = () => {
-    if (table === 'coupons' && ctx.op === 'select') return { data: state.coupon, error: null }
+    if (table === 'coupons' && ctx.op === 'select') return state.couponDown && state.couponDown.times-- > 0 ? { data: null, error: { message: state.couponDown.message } } : { data: state.coupon, error: null }
     if (table === 'coupon_redemptions' && ctx.op === 'select') return { data: null, error: null, count: state.emailUses }
     if (table === 'bookings' && ctx.op === 'insert') { state.inserts.push({ table, row: ctx.row! }); return { data: { id: 'b_test' }, error: null } }
     if (table === 'booking_items' && ctx.op === 'insert') { state.inserts.push({ table, row: ctx.row! }); return { data: null, error: null } }
@@ -233,5 +235,35 @@ describe('POST /api/checkout with a coupon', () => {
     const booking = state.inserts.find((i) => i.table === 'bookings')!.row
     expect(booking.coupon_code).toBeNull()
     expect(Number(booking.coupon_discount)).toBe(0)
+  })
+})
+
+/**
+ * `couponCode` in the answer makes the page take the code off, and the next tap asks for the full price. It went with
+ * every failed lookup, so a second of silence from the database cost a guest their discount (Dec 21 2026).
+ */
+describe('POST /api/checkout: a code that could not be looked up', () => {
+  beforeEach(() => { state.couponDown = null; vi.spyOn(console, 'error').mockImplementation(() => {}) })
+  const tap = async () => { const res = await post({ amount: pricing.total, items, customer, waiverAccepted, couponCode: 'MAPL-AAAA-AAAA' }); return { status: res.status, body: await res.json() } }
+
+  it('one blip is asked again, and the guest never knows', async () => {
+    state.coupon = liveCoupon()
+    state.couponDown = { message: 'statement timeout', times: 1 }
+    expect((await tap()).body).toMatchObject({ clientSecret: expect.any(String), couponDiscount: expect.any(Number) })
+  })
+
+  it.each([['the database did not answer', 'statement timeout', 500], ['nor could it be reached', 'TypeError: fetch failed', 503]])('%s: said, and the code stays on the page for the next tap', async (_l, message, status) => {
+    state.coupon = liveCoupon()
+    state.couponDown = { message, times: 9 }
+    const { status: got, body } = await tap()
+    expect([got, body.couponCode, state.intents.length, state.inserts.length]).toEqual([status, undefined, 0, 0])
+    expect(body.error).toMatch(/[Pp]lease try again/)
+    state.couponDown = null
+    expect((await tap()).body.couponDiscount).toBeGreaterThan(0)
+  })
+
+  it('a site with no codes to look in: no other tap would find it, so the page goes on without it', async () => {
+    state.couponDown = { message: 'relation "public.coupons" does not exist', times: 9 }
+    expect(await tap()).toMatchObject({ status: 503, body: { couponCode: true } })
   })
 })

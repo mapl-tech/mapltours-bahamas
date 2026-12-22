@@ -9,6 +9,7 @@ import { CANCELLATION_SUMMARY } from '@/lib/refund-pricing'
 import { BRAND, CONTACT_EMAIL, COUNTRY, SITE_ORIGIN, TIME_LABEL } from '@/lib/region'
 import { TRANSFER_AREAS, areaName, areaPath } from '@/lib/transfer-areas'
 import {
+  OTHER_ROW_LABEL,
   airportTimeWords,
   areaFacts,
   areaFareWords,
@@ -20,20 +21,24 @@ import {
   guideLines,
   lines,
   noDashes,
+  notSoldExtras,
   numberWord,
   onePricePerArea,
   onSaleTours,
   pausedSentences,
   pickupLeadsWords,
   tourBlock,
+  toursFacts,
   usd,
 } from '@/lib/llms-text'
 
 /**
  * /llms-full.txt: everything /llms.txt points to, in one file for an assistant that wants it all: the ride rules and
- * fares, every hotel on the card by area with its booking page, each tour on sale in full, the rides answers from
- * /transfers, the help answers from /help, and the guides. Built from the same helpers as llms.txt and checkout
- * (lib/llms-text), so the two files and the pages agree.
+ * fares, every hotel on the card by area with its booking page, each tour on sale in full with where it picks up (the
+ * ride to the dolphins starts at a hotel or villa only), what is not sold online, the rides answers from /transfers,
+ * the help answers from /help, and the guides. Built from the same helpers as llms.txt and checkout (lib/llms-text), so
+ * the two files and the pages agree. A full text, not a list of links: its H2 sections hold prose, which the llms.txt
+ * format keeps for llms.txt alone.
  */
 const baseUrl = SITE_ORIGIN
 
@@ -44,6 +49,7 @@ export function GET() {
   const areas = numberWord(TRANSFER_AREAS.length)
   const hotelCount = TRANSFER_AREAS.reduce((n, a) => n + areaHotelNames(a).length, 0)
   const oneFare = onePricePerArea()
+  const facts = toursFacts(tours)
   const faq = (items: { q: string; a: string }[]) => items.map((f) => `### ${f.q}\n\n${f.a}`).join('\n\n')
 
   const body = `# ${BRAND}: everything in full
@@ -69,13 +75,13 @@ ${fareTable(baseUrl)}
 
 ## Hotels by area
 
-${hotelCount} hotels on our list and the cruise port, in ${areas} areas. Each line is one place and its booking page${oneFare ? ', at its area\'s fares in the table above' : `, with its fare for ${INCLUDED_WORDS}`}. A hotel or villa that is not listed books as "Any other hotel or villa" in its area, priced like the hotels around it.
+${hotelCount} hotels on our list and the cruise port, in ${areas} areas. Each line is one place and its booking page${oneFare ? ', at its area\'s fares in the table above' : `, with its fare for ${INCLUDED_WORDS}`}. A hotel or villa that is not listed books as "${OTHER_ROW_LABEL}" in its area, priced like the hotels around it.
 
 ${TRANSFER_AREAS.map((a) => `### [${areaName(a)}](${baseUrl}${areaPath(a)})\n\n${areaFacts(a)} For ${INCLUDED_WORDS}: ${areaFareWords(a)}.\n\n${areaHotelRows(a, baseUrl)}`).join('\n\n')}
 
 ## Tours on sale
 
-${tours.length} private tours: your group only, with a local driver in a private car or van, picked up and brought back. Booking closes ${MIN_LEAD_TIME_HOURS} hours before the tour day starts (midnight ${TIME_LABEL}), so a tour can be booked until noon the day before; tours are booked online for 1 to ${MAX_TOUR_GUESTS} guests. Every total below is all-in, the price checkout charges.
+${tours.length} private tours: your group only, with a local driver in a private car or van, picked up and brought back. ${facts.pickup}${facts.cruise ? ` ${facts.cruise}` : ''} Booking closes ${MIN_LEAD_TIME_HOURS} hours before the tour day starts (midnight ${TIME_LABEL}), so a tour can be booked until noon the day before; tours are booked online for 1 to ${MAX_TOUR_GUESTS} guests. Every total below is all-in, the price checkout charges.
 
 ${tours.map((e) => tourBlock(e, baseUrl)).join('\n\n')}
 
@@ -84,6 +90,7 @@ ${tours.map((e) => tourBlock(e, baseUrl)).join('\n\n')}
 ${lines(
     ...pausedSentences(baseUrl).map((s) => `- ${s}`),
     `- Rides for ${MAX_TRANSFER_PASSENGERS + 1} or more passengers, tours for ${MAX_TOUR_GUESTS + 1} or more guests, and anywhere off New Providence and Paradise Island: email ${CONTACT_EMAIL}.`,
+    ...notSoldExtras(CONTACT_EMAIL).map((s) => `- ${s}`),
     '- Seats on a shared shuttle or a group tour: every ride and every tour is for one party alone.',
   )}
 

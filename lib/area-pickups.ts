@@ -12,6 +12,74 @@ import { DESTINATIONS, ZONES, searchDestinations } from './airport-transfers'
 import { PICKUP_PLACES } from '@/components/checkout/one-page/pickup-places'
 import { inTownOffTheCard, zoneOfDestination, zoneOfPickup } from './tour-zone-of'
 import type { TourZone } from './tour-zones'
+import type { Experience } from './experiences'
+import { cruiseLine, picksUpAtAirport, picksUpAtPort } from './tour-facts'
+
+/*
+ * Where a tour may start, one rule for the agent tools (lib/webmcp-tools), the checkout page, its server
+ * (app/api/checkout) and the /book link (lib/agent/booking-link): the airport and the cruise port only for a tour whose
+ * own pickup line names them. The ride to the dolphins starts at a hotel or villa only. Here, not in lib/webmcp-tools,
+ * so the checkout page carries it without the tools.
+ */
+
+/** The airport or the cruise port, as the pickup lists name it. */
+export interface PickupSpot { kind: 'airport' | 'cruise'; name: string }
+
+/**
+ * The airport or the cruise port, when a traveler's words name one of them as the pickup lists spell it ("the cruise
+ * port", "Prince George Wharf", "Nassau airport", "NAS": lib/area-pickups pickupPlaceName), else null: a hotel, a villa,
+ * an area, or words no list knows. Read only to leave out or refuse a tour that does not pick up there; it never moves
+ * anyone's pickup.
+ */
+export function airportOrPort(text: string): PickupSpot | null {
+  const name = pickupPlaceName(text)
+  const listed = name ? PICKUP_PLACES.find((p) => p.name === name) : undefined
+  return listed && (listed.kind === 'airport' || listed.kind === 'cruise') ? { kind: listed.kind, name: listed.name } : null
+}
+
+/** Whether a tour picks up at that airport or port, as its own pickup line says (lib/tour-facts). */
+export const picksUpAtSpot = (e: Pick<Experience, 'fromHotel'>, spot: PickupSpot) => (spot.kind === 'cruise' ? picksUpAtPort(e) : picksUpAtAirport(e))
+
+/** The place in a sentence: "the Nassau Cruise Port (Prince George Wharf)", "Lynden Pindling International Airport (NAS)". */
+const spotWords = (spot: PickupSpot) => (spot.kind === 'cruise' ? `the ${spot.name}` : spot.name)
+
+/**
+ * A tour's catalogue line for cruise guests, as the reason it does not start at the port, without its opening question:
+ * "Dolphin Encounters asks cruise guests to book through their ship, so this ride starts at a hotel or villa." (the tour
+ * page's question about the port answers in the same words, lib/tour-facts tourFaqs). Empty for a tour with no such line.
+ */
+export const cruiseReason = (e: Pick<Experience, 'additionalInfo'>) => (cruiseLine(e) ?? '').replace(/^Coming in on a cruise ship\?\s*/i, '').trim()
+
+/**
+ * Why a tour is not booked from the airport or the cruise port, in words an assistant passes on: that it starts at a
+ * hotel or villa only, and why, from its own catalogue: its line for cruise guests at the port, and at the airport its
+ * pickup line, the only word the catalogue has there. "Ride to the Dolphins and Back starts at a hotel or villa only, not
+ * at the Nassau Cruise Port (Prince George Wharf): Dolphin Encounters asks cruise guests to book through their ship."
+ * The checkout page shows it on its pickup field, and its server and the /book link refuse with it.
+ */
+export function notPickedUpThere(e: Experience, spot: PickupSpot): string {
+  const hotelOnly = !picksUpAtPort(e) && !picksUpAtAirport(e)
+  const head = hotelOnly
+    ? `${e.title} starts at a hotel or villa only, not at ${spotWords(spot)}`
+    : `${e.title} does not pick up at ${spotWords(spot)}`
+  // The catalogue's line ends on what the head has just said ("…, so this ride starts at a hotel or villa."), and a
+  // guest reads it at checkout: said once.
+  const reason = spot.kind === 'cruise' ? cruiseReason(e) : ''
+  const why = hotelOnly ? reason.replace(/,\s*so this (?:ride|tour) starts at a hotel or villa\.$/i, '.') : reason
+  return why ? `${head}: ${why}` : `${head}.${e.fromHotel ? ` ${e.fromHotel}` : ''}`
+}
+
+/** The first tour in a cart that does not start at the airport or port a pickup names, with why; null when every one does. */
+export function pickupRefusal(tours: Experience[], pickup: string | null | undefined): string | null {
+  const spot = airportOrPort(pickup ?? '')
+  const e = spot ? tours.find((x) => !picksUpAtSpot(x, spot)) : undefined
+  return spot && e ? notPickedUpThere(e, spot) : null
+}
+
+/** Whether every tour in a cart starts at the airport, or the port: checkout offers those pickups only then. */
+export const everyTourStartsAt = (tours: Pick<Experience, 'fromHotel'>[], kind: 'airport' | 'cruise') =>
+  tours.every((e) => (kind === 'cruise' ? picksUpAtPort(e) : picksUpAtAirport(e)))
+
 
 /**
  * A name as two lists may spell the same hotel: no case, no accents, no "the". A comma is part of resorts' own names
@@ -68,6 +136,9 @@ const PLACE_WORDS = new Set([
 /** The same words without the cruise port's own two: what is left only says which part of the island. */
 const AREA_ONLY = new Set(Array.from(PLACE_WORDS).filter((w) => w !== 'cruise' && w !== 'port'))
 
+/** What follows "cruise" when a traveller means the port: "cruise ship", "cruise terminal", "the cruise dock". */
+const CRUISE_WORDS = new Set(['ship', 'ships', 'terminal', 'dock', 'docks', 'pier', 'liner'])
+
 /** A typed name's own words: three letters or more, filler out. */
 const contentWords = (text: string) => sameHotel(text).split(' ').filter((w) => w.length > 2 && !FILLER.has(w))
 
@@ -101,6 +172,14 @@ export function pickupPlaceName(text: string | null | undefined): string {
   const listed = PICKUP_PLACES.find((p) => sameHotel(p.name) === key) ?? DESTINATIONS.find((d) => d.hotelId && sameHotel(d.name) === key)
   if (listed) return listed.name
   if (inTownOffTheCard(typed)) return typed
+  // Words no list spells: the airport's local initials, and a cruise ship, its terminal or its dock (Nassau has one
+  // cruise port). A cruise guest who finds no port in the list types these as their "hotel", and a tour that does not
+  // start at the port must still see the port in them (airportOrPort).
+  const own = key.split(' ')
+  if (own.includes('lpia')) return PICKUP_PLACES.find((p) => p.kind === 'airport')?.name ?? typed
+  if ((own.includes('cruise') && own.some((w) => CRUISE_WORDS.has(w))) || /^(our |my |a )?ship$/.test(key)) {
+    return PICKUP_PLACES.find((p) => p.kind === 'cruise')?.name ?? typed
+  }
   const words = contentWords(typed)
   // Words that only say where name an area, whatever place carries them: "Nassau" is not the Nassau Cruise Port.
   if (!words.length || words.every((w) => AREA_ONLY.has(w))) return typed

@@ -126,6 +126,9 @@ describe('the Activity Waiver names what we sell', () => {
     201: [/participation in cultural activities/],
     202: [/participation in cultural activities/],
     203: [/swimming in natural bodies of water/, /participation in cultural activities/],
+    // A ride to a dolphin program in the water (Blue Lagoon Island or Dolphin Cay). The program is the attraction's
+    // own, booked with it under its own waiver; whether ours must name contact with animals is for the lawyer (GO-LIVE).
+    204: [/swimming in natural bodies of water/],
   }
 
   test('no tour offers contact with animals, which the waiver does not name', () => {

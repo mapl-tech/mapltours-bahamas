@@ -1,4 +1,3 @@
-import { BRAND, COUNTRY_SHORT, CONTACT_EMAIL } from '@/lib/region'
 import { isGiftPaymentKind } from '@/lib/gift-cards'
 import { isUuid } from '@/lib/uuid'
 import { NextResponse } from 'next/server'
@@ -7,23 +6,16 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { defaultDriverColumns } from '@/lib/default-driver'
 import { reportServerPurchase } from '@/lib/ga4-server'
 import { reportMetaPurchase } from '@/lib/meta-capi'
-import { syncBookingToCalendar, removeBookingFromCalendar } from '@/lib/google-calendar'
+import { syncBookingToCalendar } from '@/lib/google-calendar'
 import { activateGiftCard } from '@/lib/gift-activation'
-import { settleGiftClaim, releaseGiftClaim, refundToGiftCard } from '@/lib/gift-redemption'
+import { settleGiftClaim, releaseGiftClaim } from '@/lib/gift-redemption'
 import { consumeCoupon } from '@/lib/coupon-redemption'
-import { sendEmail, operatorAlertRecipients, confirmationBcc } from '@/lib/email/send'
-import { CONFIRMATION_SEND } from '@/lib/email/confirmation-send'
-import { sendCancellationEmails } from '@/lib/email/cancellation'
-import {
-  claimEmailChannel as sharedClaimEmailChannel,
-  releaseEmailChannel as sharedReleaseEmailChannel,
-  type ClaimOutcome,
-} from '@/lib/email/claim'
-import BookingConfirmed from '@/emails/BookingConfirmed'
-import OperatorBookingAlert from '@/emails/OperatorBookingAlert'
-import TransferConfirmed from '@/emails/TransferConfirmed'
-import { travelPartyUrl } from '@/lib/travel-party-server'
-import TransferOperatorAlert from '@/emails/TransferOperatorAlert'
+import { sendEmail, operatorAlertRecipients } from '@/lib/email/send'
+import { maybeSendOperatorAlert, maybeSendTravelerConfirmation, resolveOpsRecipients, type BookingItemRow, type BookingRow } from '@/lib/email/booking'
+import { REFUND_COLUMNS, finishRefund, type RefundRow } from '@/lib/refund-finish'
+import { refundSplit, toCents } from '@/lib/refund-split'
+import { earliestServiceStart } from '@/lib/booking-window'
+import { PAYMENT_SITE } from '@/lib/payment-labels'
 import OpsAlert, { type OpsAlertProps } from '@/emails/OpsAlert'
 
 /**
@@ -48,57 +40,6 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
-
-interface BookingItemRow {
-  experience_id: number | null
-  title: string
-  destination: string
-  travelers: number
-  date: string
-  price_per_person: number
-  line_total: number | null
-  // transfer fields (null for experience items)
-  item_type: 'experience' | 'transfer'
-  airport: string | null
-  hotel: string | null
-  zone: string | null
-  trip_type: 'one_way' | 'round_trip' | null
-  arrival_flight: string | null
-  arrival_at: string | null
-  departure_flight: string | null
-  departure_at: string | null
-  passengers: number | null
-}
-
-interface BookingRow {
-  id: string
-  status: string
-  booking_type: 'tour' | 'transfer'
-  /** Loaded via select('*'); read by the default-driver auto-assign. */
-  driver_name: string | null
-  driver_phone: string | null
-  first_name: string | null
-  last_name: string | null
-  email: string | null
-  phone: string | null
-  country: string | null
-  pickup: string | null
-  dropoff: string | null
-  /** 'HH:MM' Nassau time, dispatch information only. */
-  pickup_time: string | null
-  special_requests: string | null
-  total_paid: number
-  subtotal: number | null
-  booking_fee: number | null
-  transport_cost: number | null
-  reward_discount: number | null
-  currency: string
-  stripe_payment_id: string | null
-  /** Portion of total_paid redeemed from a gift card, null when none. */
-  gift_card_amount: number | null
-  confirmation_email_sent_at: string | null
-  operator_email_sent_at: string | null
-}
 
 export async function POST(req: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET
@@ -162,8 +103,12 @@ export async function POST(req: Request) {
  * Stripe retries), and we use `pi.metadata.booking_id` as a recovery path
  * if the `stripe_payment_id` column was never written (e.g., the PI
  * attach update failed mid-flight in the checkout API).
+ *
+ * `carry` writes that payment onto a booking that carries none, never over
+ * another. A payment that has been canceled is not one to carry
+ * (handlePaymentCanceled).
  */
-async function loadBooking(pi: Stripe.PaymentIntent) {
+async function loadBooking(pi: Stripe.PaymentIntent, opts: { carry: boolean } = { carry: true }) {
   const supabase = createServiceClient()
 
   // Primary lookup, by stripe_payment_id.
@@ -204,12 +149,22 @@ async function loadBooking(pi: Stripe.PaymentIntent) {
         booking = byMeta as BookingRow
         // Heal the orphan: stamp the PI id onto the row so future webhook
         // deliveries take the fast path.
-        if (!booking.stripe_payment_id) {
-          await supabase
+        if (!booking.stripe_payment_id && opts.carry) {
+          // Read above and written here: in between, the guest's next tap can
+          // have given it another payment, and that one stays.
+          const { data: healed, error: healErr } = await supabase
             .from('bookings')
             .update({ stripe_payment_id: pi.id })
             .eq('id', booking.id)
-          booking.stripe_payment_id = pi.id
+            .is('stripe_payment_id', null)
+            .select('stripe_payment_id')
+          if (healErr) throw new Error(`payment not written onto its booking: ${healErr.message}`)
+          if (healed?.length) booking.stripe_payment_id = pi.id
+          else {
+            const { data: now, error: nowErr } = await supabase.from('bookings').select('*').eq('id', booking.id).maybeSingle()
+            if (nowErr || !now) throw new Error(`booking re-read failed: ${nowErr?.message ?? 'it is gone'}`)
+            booking = now as BookingRow
+          }
         }
       }
     }
@@ -251,6 +206,19 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
     // either a webhook for a different system or a permanently lost
     // booking that needs manual reconciliation in the dashboard.
     console.warn('[stripe-webhook] succeeded for unknown booking', pi.id, pi.metadata)
+    // One this site made ready itself is money taken with nothing to show for
+    // it, and only a person can put that right.
+    if (pi.metadata?.site === PAYMENT_SITE) {
+      await sendOpsAlert(
+        `payment-no-booking/${pi.id}`,
+        `ACTION NEEDED: a payment with no booking, ${pi.id}`,
+        {
+          title: 'A payment with no booking',
+          body: 'Stripe took this payment for a booking that is no longer in the database. Find the guest in the Stripe Dashboard, then book their trip by hand or refund them.',
+          lines: [`Payment: ${pi.id}`, `Amount: ${((pi.amount_received || pi.amount) / 100).toFixed(2)} ${(pi.currency ?? 'usd').toUpperCase()}`, `Booking it was for: ${pi.metadata?.booking_id ?? 'not recorded'}`, `What was bought: ${pi.metadata?.summary ?? 'not recorded'}`],
+        },
+      )
+    }
     return
   }
 
@@ -313,7 +281,9 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
       // duplicate charge passed in silence. The loser now gets zero rows and
       // must find out WHY below.
       .neq('status', 'paid')
-      .select('id')
+      // The whole row: the emails below are written from it, and must read
+      // the same as a repeat's (lib/email/booking), the paid date included.
+      .select('*')
     if (error) {
       console.error('[stripe-webhook] failed to mark booking paid', error)
       throw new Error(error.message) // → Stripe retries
@@ -324,11 +294,12 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
       // concurrent delivery won, and whether THAT was the same intent (a
       // Stripe redelivery, harmless) or a different one (a second charge on
       // the same trip) is the whole question.
-      const { data: after } = await supabase
+      const { data: after, error: afterErr } = await supabase
         .from('bookings')
-        .select('status, stripe_payment_id')
+        .select('*')
         .eq('id', booking.id)
         .maybeSingle()
+      if (afterErr) throw new Error(`booking re-read failed: ${afterErr.message}`)
       if (after?.status !== 'paid') {
         console.log('[stripe-webhook] paid transition skipped, booking no longer payable', { booking_id: booking.id, status: after?.status })
         return
@@ -343,11 +314,9 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
       }
       // Same intent, concurrent delivery: fall through to the email step,
       // whose per-channel claims make a second pass harmless.
-      booking.status = 'paid'
-      booking.stripe_payment_id = pi.id
+      Object.assign(booking, after)
     } else {
-      booking.status = 'paid'
-      booking.stripe_payment_id = pi.id
+      Object.assign(booking, transitioned[0], { status: 'paid', stripe_payment_id: pi.id })
 
       // Server-side purchase for GA4/Google Ads and for Meta, exactly once: on
       // the delivery that flipped this booking to paid, so a Stripe redelivery
@@ -403,7 +372,21 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
   // the stale sweep can never hand the value back on a booking that was paid.
   // amount_received is the arbiter: if Stripe took the FULL total, the charge
   // never carried the discount and the claim is released, not settled.
-  await settleGiftClaim(supabase, booking.id, pi.amount_received)
+  //
+  // From here on every step is done once however often this message is sent.
+  // One the database would not take is noted, the others still run, and the
+  // message is refused at the end, so Stripe sends it again.
+  const owed: string[] = []
+  const tellOverspent = () => sendOpsAlert(
+    `gift-overspent/${booking.id}`,
+    `ACTION NEEDED: one gift card paid for two trips, ${humanizeId(booking.id)}`,
+    {
+      title: 'One gift card paid for two trips',
+      body: 'The price of this trip was lowered by a gift card whose money had already gone to another trip. Both are booked and paid. Decide whether to ask the guest for the difference.',
+      lines: [`Booking: ${humanizeId(booking.id)} (${booking.id})`, `Taken off for the gift card: $${Number(booking.gift_card_amount ?? 0).toFixed(2)}`, `Payment: ${pi.id}`],
+    },
+  )
+  if (!(await settleGiftClaim(supabase, booking.id, pi.amount_received, tellOverspent))) owed.push('gift card')
 
   // Consume the video-upload reward, if one was applied to this checkout.
   // This is THE consume point for card-paid bookings: the client never
@@ -413,6 +396,8 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
   const rewardId = typeof pi.metadata?.reward_id === 'string' && pi.metadata.reward_id ? pi.metadata.reward_id : null
   const usedStamp = { status: 'used', used_on_booking_id: booking.id, used_at: new Date().toISOString() }
   let consumedId: string | null = null
+  /** The reward the intent names, as it stands when this booking does not hold it. */
+  let named: { status: string; used_on_booking_id: string | null } | null = null
   if (rewardId) {
     // 1. The reward the intent names, if this booking holds it. The row
     //    count is the real check: zero rows with no error means this
@@ -425,14 +410,25 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
       .eq('used_on_booking_id', booking.id)
       .select('id')
     if (rewardErr) {
-      // Non-fatal: the charge already succeeded. Log for reconciliation.
       console.warn('[stripe-webhook] reward consume failed', { reward_id: rewardId, error: rewardErr.message })
+      owed.push('reward')
     } else if (consumed?.length) {
       consumedId = consumed[0].id
+    } else {
+      // A repeat of this message finds it used by this very booking, and that
+      // is all there is to do. Seen after the step below, a second reward still
+      // tied to the booking (step 4) was used up on the repeat as well.
+      const { data: row, error: rowErr } = await supabase
+        .from('user_rewards').select('status, used_on_booking_id').eq('id', rewardId).maybeSingle()
+      if (rowErr) owed.push('reward')
+      else if (row?.status === 'used' && row.used_on_booking_id === booking.id) consumedId = rewardId
+      named = row
     }
   }
-  if (!consumedId) {
-    // 2. Whatever reward this booking holds NOW. A re-POST between the mint
+  if (rewardId && !consumedId && !owed.includes('reward')) {
+    // 2. Whatever reward this booking holds NOW (only when the charge named
+    //    one: the full price used up nothing, and a reward left tied to it is
+    //    given back below). A re-POST between the mint
     //    and the payment can move the booking's reservation to a newer
     //    reward (all milestones are the same percent, so the intent's
     //    amount is still right): the discount this charge carried is
@@ -441,12 +437,13 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
     //    used reward" true; consuming the remembered one would have used a
     //    released row and left the held one 'reserved' on a paid booking,
     //    where nothing can ever free it.
-    const { data: heldNow } = await supabase
+    const { data: heldNow, error: heldErr } = await supabase
       .from('user_rewards')
       .update(usedStamp)
       .eq('status', 'reserved')
       .eq('used_on_booking_id', booking.id)
       .select('id')
+    if (heldErr) owed.push('reward')
     if (heldNow?.length) {
       consumedId = heldNow[0].id
       if (rewardId && consumedId !== rewardId) {
@@ -454,49 +451,48 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
       }
     }
   }
-  if (!consumedId && rewardId) {
-    // 3. Nothing held. Either a redelivery already consumed it (routine), or
-    //    ANOTHER booking consumed this reward and the discount this charge
-    //    carried is backed by nothing: the double-spend the reservation
-    //    exists to prevent, and it must never pass in silence.
-    const { data: row } = await supabase
-      .from('user_rewards').select('status, used_on_booking_id').eq('id', rewardId).maybeSingle()
-    if (row?.status === 'used' && row.used_on_booking_id === booking.id) {
-      consumedId = rewardId
-    } else if (row?.status === 'available' && !row.used_on_booking_id) {
+  if (!consumedId && rewardId && !owed.includes('reward')) {
+    // 3. Nothing held. Either it was let go in between, or ANOTHER booking
+    //    consumed this reward and the discount this charge carried is backed
+    //    by nothing: the double-spend the reservation exists to prevent, and
+    //    it must never pass in silence.
+    if (named?.status === 'available' && !named.used_on_booking_id) {
       // Released between mint and payment (intent predates the reservation
       // shipping, or a takeover freed it): the discount was real, so spend
       // it rather than hand the guest a free 5%.
-      const { data: late } = await supabase
+      const { data: late, error: lateErr } = await supabase
         .from('user_rewards').update(usedStamp).eq('id', rewardId).eq('status', 'available').is('used_on_booking_id', null).select('id')
-      if (late?.length) consumedId = rewardId
+      if (lateErr) owed.push('reward')
+      else if (late?.length) consumedId = rewardId
     }
-    if (!consumedId) {
+    if (!consumedId && !owed.includes('reward')) {
       console.error(
         '[stripe-webhook] CRITICAL: reward already consumed elsewhere, this charge carried an unbacked discount',
-        { reward_id: rewardId, booking_id: booking.id, holder: row?.used_on_booking_id, holder_status: row?.status },
+        { reward_id: rewardId, booking_id: booking.id, holder: named?.used_on_booking_id, holder_status: named?.status },
       )
     }
   }
   // 4. A paid booking can back exactly ONE reward. Free any other row still
   //    reserved by it, or it sits there for good: the takeover refuses paid
-  //    holders and no release path runs for a settled booking.
-  {
+  //    holders and no release path runs for a settled booking. Never while it
+  //    is unsettled which one was used: that one would be handed back too.
+  if (!owed.includes('reward')) {
     let q = supabase
       .from('user_rewards')
       .update({ status: 'available', used_on_booking_id: null })
       .eq('status', 'reserved')
       .eq('used_on_booking_id', booking.id)
     if (consumedId) q = q.neq('id', consumedId)
-    const { data: freed } = await q.select('id')
+    const { data: freed, error: freedErr } = await q.select('id')
+    // Left held by a paid booking, nothing would ever give it back to the guest.
+    if (freedErr) owed.push('a second reward')
     if (freed?.length) console.warn('[stripe-webhook] released extra reward reservation(s) on a paid booking', { booking_id: booking.id, rewards: freed.map((r) => r.id) })
   }
 
   // Count the coupon, if one priced this checkout. Same authority as the
   // reward: this is the only place that sees every successful payment,
   // including 3DS and wallet flows. Idempotent under redelivery (one ledger
-  // row per booking); a failure never fails the webhook, it is logged for
-  // the desk.
+  // row per booking).
   const couponId = typeof pi.metadata?.coupon_id === 'string' ? pi.metadata.coupon_id : null
   if (couponId) {
     const used = await consumeCoupon(supabase, {
@@ -505,20 +501,23 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
       email: (booking as { email?: string | null }).email ?? null,
       amount: Number(pi.metadata?.coupon_discount ?? 0) || 0,
     })
-    if (!used.ok) console.error('[stripe-webhook] CRITICAL: coupon consume failed', { booking_id: booking.id, coupon_id: couponId, error: used.message })
+    if (!used.ok) {
+      console.error('[stripe-webhook] coupon consume failed', { booking_id: booking.id, coupon_id: couponId, error: used.message })
+      if (used.message !== 'coupon vanished') owed.push('discount code')
+    }
     else if (used.overRedeemed) console.error('[stripe-webhook] CRITICAL: coupon over-redeemed', { booking_id: booking.id, coupon_id: couponId })
   }
 
   // Emails, gated on per-channel sent-at columns, NOT on booking status.
   // If a previous delivery sent the traveler email but Resend bounced the
   // operator email, the next webhook retry will try only the operator side.
-  const traveler = await maybeSendTravelerConfirmation(supabase, booking, items)
-  const operator = await maybeSendOperatorAlert(supabase, booking, items)
+  // Side by side: one after the other, a mail server slow to answer the first
+  // left no time for the second, and it is the partner's (lib/email/announce).
+  const [traveler, operator] = await Promise.all([
+    maybeSendTravelerConfirmation(supabase, booking, items),
+    maybeSendOperatorAlert(supabase, booking, items),
+  ])
 
-  // Surface a non-fatal warning if any channel failed. We acknowledge the
-  // webhook so Stripe doesn't retry forever, but the operator inbox keeps
-  // a paper trail. The next succeeded delivery (if Stripe schedules one)
-  // will retry whatever still has a NULL sent-at.
   if (!traveler.ok || !operator.ok) {
     console.warn('[stripe-webhook] partial email delivery', {
       booking_id: booking.id,
@@ -527,12 +526,10 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
     })
     // A TRANSIENT send failure (Resend blip) must NOT be silently dropped,
     // a paid booking with no confirmation / no operator dispatch is a real
-    // fulfillment gap. Throw so Stripe re-delivers; the released claim means
+    // fulfillment gap. Owed, so Stripe re-delivers; the released claim means
     // only the still-unsent channel retries (the other short-circuits).
     const retryable = (!traveler.ok && traveler.retryable) || (!operator.ok && operator.retryable)
-    if (retryable) {
-      throw new Error(`transient email failure, retrying via Stripe re-delivery (booking ${booking.id})`)
-    }
+    if (retryable) owed.push('emails')
   }
 
   // Ops calendar, LAST and best-effort: the paid booking appears on the
@@ -543,6 +540,8 @@ async function handlePaymentSucceeded(pi: Stripe.PaymentIntent) {
   if (!calendar.ok && calendar.reason !== 'not configured') {
     console.warn('[stripe-webhook] ops calendar sync failed', { booking_id: booking.id, reason: calendar.reason })
   }
+
+  if (owed.length) throw new Error(`booking ${booking.id} is paid and not finished (${owed.join(', ')}), asking Stripe to send this again`)
 }
 
 async function handlePaymentFailed(pi: Stripe.PaymentIntent) {
@@ -587,7 +586,7 @@ async function handlePaymentFailed(pi: Stripe.PaymentIntent) {
     'payment_failed'
   console.log('[stripe-webhook] payment failed', { booking_id: booking.id, reason: errMsg })
 
-  await supabase
+  const { error } = await supabase
     .from('bookings')
     .update({
       status: 'failed',
@@ -595,243 +594,55 @@ async function handlePaymentFailed(pi: Stripe.PaymentIntent) {
     })
     .eq('id', booking.id)
     .not('status', 'in', '("paid","refunded","canceled")')
+  if (error) throw new Error(`decline not recorded: ${error.message}`) // → Stripe retries
 }
 
 async function handlePaymentCanceled(pi: Stripe.PaymentIntent) {
-  const { supabase, booking } = await loadBooking(pi)
+  const { supabase, booking } = await loadBooking(pi, { carry: false })
   if (!booking || booking.status === 'paid' || booking.status === 'refunded') return
 
-  // A SUPERSEDED intent's cancellation says nothing about the booking.
+  // The cancellation of a payment this booking does not carry says nothing
+  // about it: one that was superseded, or one the checkout could not write
+  // down and canceled itself, whose guest is about to tap again.
   //
   // When checkout replaces a PaymentIntent (cart edited, gift code applied,
   // a transient retrieve failure), it attaches the NEW intent to the row and
   // explicitly cancels the old one. That cancellation still finds this
   // booking through metadata.booking_id, and acting on it released the gift
   // claim out from under a LIVE intent and flipped a payable booking to
-  // 'canceled' while the guest sat on the Stripe form. Only the intent the
-  // booking currently holds may speak for it.
-  if (booking.stripe_payment_id && booking.stripe_payment_id !== pi.id) {
-    console.log('[stripe-webhook] ignoring cancellation of superseded intent', {
+  // 'canceled' while the guest sat on the Stripe form. And one that carries
+  // none yet was ended between a guest's two taps: the second was told their
+  // gift card could not be applied, and asked for the full price (Dec 21
+  // 2026). Only the intent the booking currently holds may speak for it.
+  if (booking.stripe_payment_id !== pi.id) {
+    console.log('[stripe-webhook] ignoring cancellation of an intent this booking does not carry', {
       booking_id: booking.id, canceled_pi: pi.id, current_pi: booking.stripe_payment_id,
     })
     return
   }
 
-  // Mirror handlePaymentFailed: a cancelled intent must hand the reserved
-  // gift-card value back, or the balance stays debited for a booking that
-  // will never be paid until the stale sweep catches it.
-  await releaseGiftClaim(supabase, booking.id)
+  // The row first: gift value is let go only for a booking that has ended, and
+  // a repeat of this message finds each of the three already done.
+  // Only while it still carries this payment, as it was read.
+  const { data: ended, error: rowErr } = await supabase.from('bookings').update({ status: 'canceled' }).eq('id', booking.id)
+    .eq('stripe_payment_id', pi.id).not('status', 'in', '("paid","refunded")').select('id')
+  if (!rowErr && !ended?.length) return
+
+  // A cancelled intent must hand the reserved gift-card value back, or the
+  // balance stays debited for a booking that will never be paid until the
+  // stale sweep catches it.
+  const released = await releaseGiftClaim(supabase, booking.id)
 
   // Same for a reserved reward: cancellation is terminal for this intent, so
   // the discount goes back on the shelf. Conditional on OUR booking holding
   // it, so a reservation this row has already moved on from is untouched.
-  await supabase
+  const { error: rewardErr } = await supabase
     .from('user_rewards')
     .update({ status: 'available', used_on_booking_id: null })
     .eq('used_on_booking_id', booking.id)
     .eq('status', 'reserved')
 
-  await supabase.from('bookings').update({ status: 'canceled' }).eq('id', booking.id)
-    .not('status', 'in', '("paid","refunded")')
-}
-
-/**
- * A refund happened on Stripe's side. This exists so refunds issued BY HAND
- * in the Stripe Dashboard land in the database too, instead of leaving the
- * row reading 'paid' while the money has gone back.
- *
- * /api/bookings/[id]/cancel already stamps the row before calling Stripe, so
- * for self-serve cancellations this webhook simply finds the work done and
- * no-ops. It is the manual path that needs it.
- */
-// `retryable` distinguishes a transient send failure (worth having Stripe
-// re-deliver the webhook) from a permanent one (no email on record, no ops
-// address configured) where retrying can never succeed.
-type EmailResult = { ok: true } | { ok: false; reason: string; retryable: boolean }
-
-/**
- * Atomically CLAIM one email channel before sending, so two concurrent /
- * duplicate webhook deliveries can't both pass a check-then-act gate and
- * double-send. The conditional UPDATE ... WHERE <col> IS NULL RETURNING is
- * the lock: exactly one delivery flips NULL->now() and proceeds; the loser
- * gets 0 rows and skips. On a send failure we release the claim so a Stripe
- * retry can try again (see `retryable`).
- */
-async function claimEmailChannel(
-  supabase: ReturnType<typeof createServiceClient>,
-  bookingId: string,
-  column: 'confirmation_email_sent_at' | 'operator_email_sent_at',
-): Promise<ClaimOutcome> {
-  // Implementation lives in lib/email/claim.ts so the cancellation path
-  // shares it. The paid-status guard is NON-NEGOTIABLE here: without it a
-  // refund racing the handler lets a confirmation email escape for a
-  // booking that is no longer paid.
-  return sharedClaimEmailChannel(supabase, bookingId, column, 'bookings', { requireStatus: 'paid' })
-}
-
-async function releaseEmailChannel(
-  supabase: ReturnType<typeof createServiceClient>,
-  bookingId: string,
-  column: 'confirmation_email_sent_at' | 'operator_email_sent_at',
-): Promise<void> {
-  await sharedReleaseEmailChannel(supabase, bookingId, column)
-}
-
-async function maybeSendTravelerConfirmation(
-  supabase: ReturnType<typeof createServiceClient>,
-  booking: BookingRow,
-  items: BookingItemRow[],
-): Promise<EmailResult> {
-  if (booking.confirmation_email_sent_at) return { ok: true }
-  if (!booking.email) {
-    console.warn('[stripe-webhook] no email on booking', booking.id)
-    return { ok: false, reason: 'no_email_on_record', retryable: false }
-  }
-
-  {
-    // Three outcomes, and only one of them is "someone else is sending".
-    // 'error' used to wear the same boolean as 'lost', so a transient
-    // database blip during the claim was read as a lost race, the handler
-    // answered ok, Stripe got its 200, and a PAID booking's email was
-    // dropped forever. An errored claim is now retryable: nobody holds the
-    // channel, so asking Stripe to redeliver is safe and correct.
-    const claim = await claimEmailChannel(supabase, booking.id, 'confirmation_email_sent_at')
-    if (claim === 'lost') return { ok: true }
-    if (claim === 'error') return { ok: false, reason: 'claim_error', retryable: true }
-  }
-
-  const bookingRef = humanizeId(booking.id)
-  const isTransfer = booking.booking_type === 'transfer'
-
-  const res = isTransfer
-    ? await sendEmail({
-        to: booking.email,
-        // Operations and the driver hold exactly what the guest holds.
-        bcc: confirmationBcc(booking.email),
-        subject: `Transfer confirmed, your ${COUNTRY_SHORT} airport ride (${bookingRef})`,
-        react: TransferConfirmed({
-          bookingRef,
-          // The booker's own link to add their travel party (lib/travel-party-server).
-          travelPartyUrl: travelPartyUrl(booking.id),
-          firstName: booking.first_name,
-          lastName: booking.last_name,
-          email: booking.email,
-          customerPhone: booking.phone,
-          country: booking.country,
-          subtotal: booking.subtotal != null ? Number(booking.subtotal) : null,
-          bookingFee: booking.booking_fee != null ? Number(booking.booking_fee) : null,
-          couponCode: (booking as { coupon_code?: string | null }).coupon_code ?? null,
-          couponDiscount: (booking as { coupon_discount?: number | string | null }).coupon_discount != null ? Number((booking as { coupon_discount?: number | string | null }).coupon_discount) : null,
-          totalPaid: Number(booking.total_paid),
-          // The gift-funded split. total_paid is the gross cart; the card was
-          // charged total_paid minus this, and the email must match the card.
-          giftApplied: booking.gift_card_amount != null ? Number(booking.gift_card_amount) : null,
-          currency: booking.currency.toUpperCase(),
-          paidAt: (booking as { paid_at?: string | null }).paid_at ?? null,
-          specialRequests: booking.special_requests,
-          transfers: items.map((i) => ({
-            destination: i.hotel ?? i.destination,
-            zone: i.zone ?? '',
-            tripType: (i.trip_type ?? 'one_way') as 'one_way' | 'round_trip',
-            passengers: i.passengers ?? i.travelers,
-            priceUsd: Number(i.price_per_person),
-            arrivalFlight: i.arrival_flight,
-            arrivalAt: i.arrival_at,
-            departureFlight: i.departure_flight,
-            departureAt: i.departure_at,
-          })),
-        }),
-        tags: [
-          { name: 'category', value: 'transfer_confirmed' },
-          { name: 'booking_id', value: booking.id },
-        ],
-        ...CONFIRMATION_SEND,
-        dedupe: `booking-confirmed/${booking.id}`,
-      })
-    : await sendEmail({
-        to: booking.email,
-        // Operations and the driver hold exactly what the guest holds.
-        bcc: confirmationBcc(booking.email),
-        // Same subject as lib/email/booking.ts (the gift-covered path): the
-        // company is named in full, as it is everywhere a guest reads it.
-        subject: `Booking confirmed, your trip with ${BRAND} (${bookingRef})`,
-        react: BookingConfirmed({
-          bookingRef,
-          // The booker's own link to add their travel party (lib/travel-party-server).
-          travelPartyUrl: travelPartyUrl(booking.id),
-          firstName: booking.first_name,
-          lastName: booking.last_name,
-          email: booking.email,
-          phone: booking.phone,
-          country: booking.country,
-          pickup: booking.pickup,
-          dropoff: booking.dropoff,
-          specialRequests: booking.special_requests,
-          subtotal: booking.subtotal != null ? Number(booking.subtotal) : null,
-          bookingFee: booking.booking_fee != null ? Number(booking.booking_fee) : null,
-          transportCost: booking.transport_cost != null ? Number(booking.transport_cost) : null,
-          rewardDiscount: booking.reward_discount != null ? Number(booking.reward_discount) : null,
-          couponCode: (booking as { coupon_code?: string | null }).coupon_code ?? null,
-          couponDiscount: (booking as { coupon_discount?: number | string | null }).coupon_discount != null ? Number((booking as { coupon_discount?: number | string | null }).coupon_discount) : null,
-          totalPaid: Number(booking.total_paid),
-          // The gift-funded split. total_paid is the gross cart; the card was
-          // charged total_paid minus this, and the email must match the card.
-          giftApplied: booking.gift_card_amount != null ? Number(booking.gift_card_amount) : null,
-          currency: booking.currency.toUpperCase(),
-          paidAt: (booking as { paid_at?: string | null }).paid_at ?? null,
-          items: items.map((i) => ({
-            // The tour's id tells the template whether a per-person price is real.
-            experienceId: i.experience_id,
-            title: i.title,
-            destination: i.destination,
-            date: i.date,
-            travelers: i.travelers,
-            pricePerPerson: Number(i.price_per_person),
-            // Stored total when we have it, the old product for rows written
-            // before line_total existed. Multiplying a rounded per-head price
-            // back up is what put "$102.99" on a line beside a "$103.00"
-            // total; lib/email/booking.ts has read it this way since the
-            // column landed, and this duplicate had not caught up.
-            linePrice: i.line_total != null ? Number(i.line_total) : Number(i.price_per_person) * i.travelers,
-          })),
-        }),
-        tags: [
-          { name: 'category', value: 'booking_confirmed' },
-          { name: 'booking_id', value: booking.id },
-        ],
-        ...CONFIRMATION_SEND,
-        dedupe: `booking-confirmed/${booking.id}`,
-      })
-
-  if (res.ok) {
-    return { ok: true } // channel already stamped by claimEmailChannel
-  }
-  await releaseEmailChannel(supabase, booking.id, 'confirmation_email_sent_at')
-  return { ok: false, reason: res.error ?? 'unknown_send_error', retryable: true }
-}
-
-// Operations distribution list: every operator alert (tour bookings AND
-// transfer bookings) goes to it. OPERATIONS_EMAIL sets it as a
-// comma-separated list; empty or unset falls back to this site's own contact
-// inbox alone, so no guest's name, phone and hotel can reach a sister site's
-// people. The same default is in lib/email/booking.ts and
-// lib/email/cancellation.ts.
-const OPS_RECIPIENTS_DEFAULT = [CONTACT_EMAIL]
-
-function resolveOpsRecipients(): string[] {
-  // Only OPERATIONS_EMAIL can override. The default is now the same address
-  // as EMAIL_SUPPORT by the owner's decision (operator alerts and customer
-  // enquiries share one inbox), but it stays written out literally rather
-  // than reading EMAIL_SUPPORT: these are different concerns that happen to
-  // share a value today, and coupling them means changing the public reply-to
-  // would silently redirect every booking alert.
-  const raw = process.env.OPERATIONS_EMAIL
-  if (!raw) return OPS_RECIPIENTS_DEFAULT
-  const parsed = raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  return parsed.length > 0 ? parsed : OPS_RECIPIENTS_DEFAULT
+  if (rowErr || !released || rewardErr) throw new Error(`cancellation of ${booking.id} not finished: ${rowErr?.message ?? rewardErr?.message ?? 'gift card value still held'}`) // → Stripe retries
 }
 
 // An ops alert may cost the webhook this long at most. Resend has no timeout
@@ -839,35 +650,21 @@ function resolveOpsRecipients(): string[] {
 const OPS_ALERT_TIMEOUT_MS = 4_000
 
 /**
- * Page operations about something only a human can fix, through the same
- * validated recipient list the operator alert uses. Best-effort by contract:
- * it never throws and is time-boxed, because what the webhook answers Stripe
- * must not depend on whether the alert went out. Every caller has already
- * written its own CRITICAL log line, so a failed alert still leaves a trace.
+ * Page operations about something only a human can fix: the office alone, for
+ * a guest's payment is not the partner's business.
+ *
+ * Money that only a person can put right, and nobody told, is work not
+ * finished: an alert that did not go refuses the message, so Stripe sends it
+ * again. `name` keeps a repeat to one email (lib/email/send dedupe).
  */
-async function sendOpsAlert(
-  subject: string,
-  alert: OpsAlertProps,
-  tags: { name: string; value: string }[],
-): Promise<void> {
-  try {
-    const to = operatorAlertRecipients(resolveOpsRecipients())
-    if (to.length === 0) {
-      console.error('[stripe-webhook] ops alert dropped: no_ops_email_configured', { subject })
-      return
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timedOut = new Promise<{ ok: false; error: string }>((resolve) => {
-      timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), OPS_ALERT_TIMEOUT_MS)
-    })
-    const res = await Promise.race([
-      sendEmail({ to, subject, react: OpsAlert(alert), tags: [{ name: 'category', value: 'ops_alert' }, ...tags] }),
-      timedOut,
-    ]).finally(() => clearTimeout(timer))
-    if (!res.ok) console.error('[stripe-webhook] ops alert not sent', { subject, error: res.error })
-  } catch (err) {
-    console.error('[stripe-webhook] ops alert threw', { subject, error: err instanceof Error ? err.message : err })
-  }
+async function sendOpsAlert(name: string, subject: string, alert: OpsAlertProps, tags: { name: string; value: string }[] = []): Promise<void> {
+  const to = operatorAlertRecipients(resolveOpsRecipients(), 'ops')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const res = await Promise.race([
+    sendEmail({ to, subject, react: OpsAlert(alert), tags: [{ name: 'category', value: 'ops_alert' }, ...tags], dedupe: name }),
+    new Promise<{ ok: false; error: string }>((resolve) => { timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), OPS_ALERT_TIMEOUT_MS) }),
+  ]).finally(() => clearTimeout(timer))
+  if (!res.ok) throw new Error(`the office could not be told (${subject}): ${res.error}`) // → Stripe retries
 }
 
 /**
@@ -879,6 +676,7 @@ async function alertDoubleCharge(bookingId: string, keptPi: string, duplicate: S
   const ref = humanizeId(bookingId)
   const amount = `${((duplicate.amount_received || duplicate.amount) / 100).toFixed(2)} ${(duplicate.currency ?? 'usd').toUpperCase()}`
   await sendOpsAlert(
+    `paid-twice/${duplicate.id}`,
     `ACTION NEEDED: ${ref} was paid twice, refund the duplicate charge`,
     {
       title: 'A guest was charged twice for one booking',
@@ -893,134 +691,11 @@ async function alertDoubleCharge(bookingId: string, keptPi: string, duplicate: S
   )
 }
 
-async function maybeSendOperatorAlert(
-  supabase: ReturnType<typeof createServiceClient>,
-  booking: BookingRow,
-  items: BookingItemRow[],
-): Promise<EmailResult> {
-  if (booking.operator_email_sent_at) return { ok: true }
-  // Operations AND the partner who runs it (operatorAlertRecipients): a ride's
-  // alert reaches the transport partner, a tour's the tour partner, never the
-  // other one, so the alert that announces a trip reaches whoever runs it.
-  const opsRecipients = operatorAlertRecipients(resolveOpsRecipients(), booking.booking_type === 'transfer' ? 'transfer' : 'tour')
-  if (opsRecipients.length === 0) return { ok: false, reason: 'no_ops_email_configured', retryable: false }
-
-  {
-    // Three outcomes, and only one of them is "someone else is sending".
-    // 'error' used to wear the same boolean as 'lost', so a transient
-    // database blip during the claim was read as a lost race, the handler
-    // answered ok, Stripe got its 200, and a PAID booking's email was
-    // dropped forever. An errored claim is now retryable: nobody holds the
-    // channel, so asking Stripe to redeliver is safe and correct.
-    const claim = await claimEmailChannel(supabase, booking.id, 'operator_email_sent_at')
-    if (claim === 'lost') return { ok: true }
-    if (claim === 'error') return { ok: false, reason: 'claim_error', retryable: true }
-  }
-
-  const bookingRef = humanizeId(booking.id)
-  const customerName =
-    `${booking.first_name ?? ''} ${booking.last_name ?? ''}`.trim() || 'Guest'
-  const isTransfer = booking.booking_type === 'transfer'
-
-  const res = isTransfer
-    ? await sendEmail({
-        to: opsRecipients,
-        subject: `${BRAND} · New transfer · ${bookingRef} · ${items.length} ride${items.length !== 1 ? 's' : ''}`,
-        react: TransferOperatorAlert({
-          bookingRef,
-          customerName,
-          customerEmail: booking.email ?? '(no email)',
-          customerPhone: booking.phone,
-          customerCountry: booking.country,
-          specialRequests: booking.special_requests,
-          totalPaid: Number(booking.total_paid),
-          currency: booking.currency.toUpperCase(),
-          transfers: items.map((i) => ({
-            destination: i.hotel ?? i.destination,
-            zone: i.zone ?? '',
-            tripType: (i.trip_type ?? 'one_way') as 'one_way' | 'round_trip',
-            passengers: i.passengers ?? i.travelers,
-            priceUsd: Number(i.price_per_person),
-            arrivalFlight: i.arrival_flight,
-            arrivalAt: i.arrival_at,
-            departureFlight: i.departure_flight,
-            departureAt: i.departure_at,
-          })),
-        }),
-        tags: [
-          { name: 'category', value: 'transfer_operator_alert' },
-          { name: 'booking_id', value: booking.id },
-        ],
-        ...CONFIRMATION_SEND,
-        dedupe: `operator-alert/${booking.id}`,
-      })
-    : await sendEmail({
-        to: opsRecipients,
-        subject: `${BRAND} · New booking · ${bookingRef} · ${items.length} experience${items.length !== 1 ? 's' : ''}`,
-        react: OperatorBookingAlert({
-          bookingRef,
-          customerName,
-          customerEmail: booking.email ?? '(no email)',
-          customerPhone: booking.phone,
-          customerCountry: booking.country,
-          pickup: booking.pickup,
-          dropoff: booking.dropoff,
-          // The time the guest asked to be collected. It reached the operator
-          // only on the gift-covered path, which calls lib/email/booking.ts;
-          // every card booking, meaning almost all of them, came through this
-          // duplicate and dropped it, so the driver never saw a time the guest
-          // had explicitly chosen at checkout.
-          pickupTime: booking.pickup_time,
-          specialRequests: booking.special_requests,
-          totalPaid: Number(booking.total_paid),
-          currency: booking.currency.toUpperCase(),
-          items: items.map((i) => ({
-            title: i.title,
-            destination: i.destination,
-            date: i.date,
-            travelers: i.travelers,
-            // Stored total when we have it, the old product for rows written
-            // before line_total existed. Multiplying a rounded per-head price
-            // back up is what put "$102.99" on a line beside a "$103.00"
-            // total; lib/email/booking.ts has read it this way since the
-            // column landed, and this duplicate had not caught up.
-            linePrice: i.line_total != null ? Number(i.line_total) : Number(i.price_per_person) * i.travelers,
-          })),
-        }),
-        tags: [
-          { name: 'category', value: 'operator_alert' },
-          { name: 'booking_id', value: booking.id },
-        ],
-        ...CONFIRMATION_SEND,
-        dedupe: `operator-alert/${booking.id}`,
-      })
-
-  if (res.ok) {
-    return { ok: true }
-  }
-  await releaseEmailChannel(supabase, booking.id, 'operator_email_sent_at')
-  return { ok: false, reason: res.error ?? 'unknown_send_error', retryable: true }
-}
-
 // Short, user-friendly booking reference, first 8 of the uuid, upper-cased.
 function humanizeId(id: string): string {
   return 'MAPL-' + id.slice(0, 8).toUpperCase()
 }
 
-/**
- * A FULL refund releases the trip: the guest is not traveling with us, so the
- * booking leaves the operational world. Setting status to 'refunded' makes
- * every downstream surface drop it at once, because they all filter on
- * status = 'paid': the day-of email cron and its guard, the driver portal,
- * the dispatch console list, and the cash-flow revenue view.
- *
- * Partial refunds (a goodwill credit) leave the trip on: charge.refunded is
- * true only when the charge is fully refunded.
- *
- * Idempotent: the update matches only status = 'paid', so a redelivered
- * event finds zero rows and does nothing. A DB error throws so Stripe
- * retries, the same healing path the paid transition uses.
- */
 /**
  * A gift card was paid for.
  *
@@ -1076,9 +751,119 @@ async function handleGiftPaid(pi: Stripe.PaymentIntent) {
   }
 }
 
+/**
+ * Part of a payment has gone back, by hand in the Stripe Dashboard. Is that the end of the trip?
+ *
+ * It is when the guest has asked to cancel and this covers what they are owed: the approval, made at Stripe. And when
+ * the office had said no and has changed its mind about a trip still ahead: the refunds page has no way back from a no,
+ * so the guest had their money, the trip stayed on, and nobody was told (found by an independent review, Dec 21 2026).
+ *
+ * Anything else is a kindness and the trip stays on. The office is told so, while there is still time: whoever meant to
+ * call the trip off would have heard it from the driver. The same for a gift card, which is still good for all of it.
+ */
+async function partOfItEndsTheTrip(piId: string, backCents: number): Promise<boolean> {
+  const supabase = createServiceClient()
+  const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`
+  const { data: b, error } = await supabase
+    .from('bookings').select('id, first_name, last_name, total_paid, gift_card_amount, refund_state, refund_quoted_cash, booking_items(date, arrival_at, departure_at)')
+    .eq('stripe_payment_id', piId).eq('status', 'paid').maybeSingle()
+  if (error) throw new Error(`refund request lookup failed: ${error.message}`)
+
+  if (!b) {
+    const { data: card, error: cardErr } = await supabase.from('gift_cards').select('id, code, balance').eq('stripe_payment_id', piId).eq('status', 'active').maybeSingle()
+    if (cardErr) throw new Error(`gift card lookup failed: ${cardErr.message}`)
+    if (card) {
+      await sendOpsAlert(`part-refunded/${piId}/${backCents}`, 'Part of a gift card was refunded, and the card is still good', {
+        title: 'Part of a gift card was refunded, and the card is still good',
+        body: `Part of what was paid for this gift card has gone back, and it can still be spent for ${usd(toCents(card.balance))}. If it should not be, refund the rest in the Stripe Dashboard: the card is then closed by itself.`,
+        lines: [`Gift card: ${card.code}`, `Refunded so far: ${usd(backCents)}`, `Purchase: ${piId}`],
+      })
+    }
+    return false
+  }
+
+  const start = earliestServiceStart(b.booking_items ?? [])
+  const ahead = !start || start.getTime() > Date.now()
+  const owed = toCents(b.refund_quoted_cash)
+  const covered = owed > 0 && backCents >= owed
+  if (covered && (b.refund_state === 'requested' || (b.refund_state === 'declined' && ahead))) return true
+  if (ahead) {
+    const title = 'Part of a payment was refunded, and the trip is still on'
+    await sendOpsAlert(`part-refunded/${piId}/${backCents}`, `${humanizeId(b.id)}: ${title.toLowerCase()}`, {
+      title,
+      body: b.refund_state === 'requested' && owed > 0
+        ? `This guest has asked to cancel, and less than they are owed has gone back. Refund the other ${usd(owed - backCents)} in the Stripe Dashboard: the trip is then taken off and everybody told, by itself.`
+        : 'Part of a payment sent back is taken as a kindness, so the trip goes ahead and the driver still comes. If this guest is not traveling, refund the rest in the Stripe Dashboard: the trip is then taken off and everybody told, by itself.',
+      lines: [
+        `Booking: ${humanizeId(b.id)}`,
+        `Guest: ${[b.first_name, b.last_name].filter(Boolean).join(' ') || 'no name given'}`,
+        `Refunded so far: ${usd(backCents)} of ${usd(Math.max(0, toCents(b.total_paid) - toCents(b.gift_card_amount)))}`,
+        `Payment: ${piId}`,
+      ],
+    }, [{ name: 'booking_id', value: b.id }])
+  }
+  return false
+}
+
+/**
+ * What Stripe says went back, on a trip whose refund is under way or done: the office sent more by hand, or the rest.
+ *
+ * Our record follows Stripe's, or the guest is told the smaller sum, their account page goes on saying "$162.00
+ * refunded", and the reports count the 10% as kept (found by an independent review, Dec 21 2026). One made at Stripe is
+ * written down before it is finished, so the guest is told the larger sum. One the office approved may be telling the
+ * guest this very moment: Stripe is asked to say it again, and by then it is finished, and written down. A figure that
+ * moved under this is asked about again the same way.
+ */
+async function recordWhatWentBack(piId: string, backCents: number): Promise<void> {
+  const supabase = createServiceClient()
+  const { data: b, error } = await supabase
+    .from('bookings').select('id, total_paid, gift_card_amount, refund_amount, refund_quoted_cash, refund_quoted_gift, refund_decided_by, refund_settled_at, admin_charge')
+    .eq('stripe_payment_id', piId).eq('status', 'refunded').maybeSingle()
+  if (error) throw new Error(`refunded booking lookup failed: ${error.message}`)
+  if (!b) return
+  const byHand = !b.refund_decided_by
+  const was = refundSplit(b, byHand)
+  const captured = Math.max(0, toCents(b.total_paid) - toCents(b.gift_card_amount))
+  const back = Math.min(backCents, captured)
+  const more = back > was.cash
+  if (!more && !(b.refund_settled_at && toCents(b.admin_charge) !== was.kept)) return
+  if (!byHand && !b.refund_settled_at) throw new Error(`the refund of ${humanizeId(b.id)} is being finished, asking Stripe to send this again`)
+  // Written as each kind is (lib/booking-sync): with the gift card's share when the office approved it, without when it
+  // was made at Stripe. What was kept is written when it is finished.
+  const now = more ? { refund_amount: (byHand ? back : back + was.gift) / 100, ...(byHand ? {} : { refund_quoted_cash: back / 100 }) } : {}
+  const patch = { ...now, ...(b.refund_settled_at ? { admin_charge: refundSplit({ ...b, ...now }, byHand).kept / 100 } : {}) }
+  const write = supabase.from('bookings').update(patch).eq('id', b.id).eq('status', 'refunded').eq('refund_amount', b.refund_amount)
+  const { data: written, error: writeErr } = await (b.refund_settled_at ? write.not('refund_settled_at', 'is', null) : write.is('refund_settled_at', null)).select('id')
+  if (writeErr) throw new Error(`what went back was not recorded: ${writeErr.message}`)
+  if (!written?.length) throw new Error(`the refund of ${humanizeId(b.id)} moved while this was written, asking Stripe to send this again`)
+  console.log('[stripe-webhook] what went back on a refunded booking, recorded', { booking: b.id, was: was.cash / 100, now: back / 100 })
+}
+
+/**
+ * A refund happened on Stripe's side. This exists so refunds issued BY HAND
+ * in the Stripe Dashboard land in the database too, instead of leaving the
+ * row reading 'paid' while the money has gone back. The office's own Approve
+ * decides and finishes its refunds itself (app/api/admin/refunds), so for
+ * those this finds the work done.
+ *
+ * A FULL refund releases the trip: the guest is not traveling with us, so the
+ * booking leaves the operational world. Setting status to 'refunded' makes
+ * every downstream surface drop it at once, because they all filter on
+ * status = 'paid': the day-of email cron and its guard, the driver portal,
+ * the dispatch console list, and the cash-flow revenue view.
+ *
+ * Partial refunds (a goodwill credit) leave the trip on: charge.refunded is
+ * true only when the charge is fully refunded. The exceptions, and who is told,
+ * are partOfItEndsTheTrip's.
+ *
+ * A repeat finds what is already done, and does the rest (lib/refund-finish).
+ * A database error throws so Stripe retries, the same healing path the paid
+ * transition uses.
+ */
 async function handleChargeRefunded(charge: Stripe.Charge) {
-  if (!charge.refunded) return
   const piId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id
+  if (piId) await recordWhatWentBack(piId, charge.amount_refunded ?? 0)
+  if (!charge.refunded && !(piId && (await partOfItEndsTheTrip(piId, charge.amount_refunded ?? 0)))) return
   // Only a UUID can be one of our bookings (lib/uuid, Dec 12 2026): any other
   // text in a shared account's metadata made Postgres error, and the refund
   // answered 500 for days. Anything else is simply not found here.
@@ -1093,31 +878,49 @@ async function handleChargeRefunded(charge: Stripe.Charge) {
   // same value leaves twice. handlePaymentSucceeded branches on this metadata
   // for exactly the same reason; this is the other half of that pair.
   if (piId) {
-    const { data: card } = await supabase
+    const { data: card, error: cardErr } = await supabase
       .from('gift_cards')
       .select('id, code, status, initial_amount, balance')
       .eq('stripe_payment_id', piId)
       .maybeSingle()
+    // Not an answer: thrown, so Stripe asks again. Read as "no such card", the
+    // buyer had the money back and the card stayed good for all of it.
+    if (cardErr) throw new Error(`gift card lookup failed: ${cardErr.message}`)
     if (card) {
-      const spent = Number(card.initial_amount) - Number(card.balance)
-      const { data: voided } = await supabase
+      // From the ledger, not the balance: a repeat of this message finds the
+      // balance already emptied, and must still say what had been spent.
+      const { data: uses, error: usesErr } = await supabase
+        .from('gift_card_redemptions').select('amount').eq('gift_card_id', card.id).in('status', ['reserved', 'spent'])
+      if (usesErr) throw new Error(`gift card uses not read: ${usesErr.message}`)
+      const spent = (uses ?? []).reduce((sum, u) => sum + Number(u.amount), 0)
+      const { data: voided, error: voidErr } = await supabase
         .from('gift_cards')
         .update({ status: 'void', balance: 0 })
         .eq('id', card.id)
         .neq('status', 'void')
         .select('id')
         .maybeSingle()
+      if (voidErr) throw new Error(`gift card not voided: ${voidErr.message}`)
       if (voided) {
         console.warn('[stripe-webhook] gift card voided after its purchase was refunded', {
           giftCardId: card.id, code: card.code, pi: piId,
         })
       }
       // Value already redeemed cannot be clawed back from the bookings it
-      // discounted, so say so loudly rather than quietly zeroing it.
+      // discounted, so a person is told rather than it being quietly zeroed.
       if (spent > 0) {
         console.error(
           '[stripe-webhook] CRITICAL: refunded gift card had already been spent, manual reconciliation required',
           { giftCardId: card.id, code: card.code, spent, refunded: (charge.amount_refunded ?? 0) / 100 },
+        )
+        await sendOpsAlert(
+          `gift-refunded-spent/${card.id}`,
+          'ACTION NEEDED: a refunded gift card had already been spent',
+          {
+            title: 'A refunded gift card had already been spent',
+            body: 'The purchase of this gift card was refunded in Stripe after part of it had paid for a trip. The card can no longer be used, but the trip it paid for still stands. Decide whether that trip goes ahead.',
+            lines: [`Gift card: ${card.code}`, `Bought for: $${Number(card.initial_amount).toFixed(2)}`, `Already spent: $${spent.toFixed(2)}`, `Purchase: ${piId}`],
+          },
         )
       }
       return
@@ -1142,12 +945,16 @@ async function handleChargeRefunded(charge: Stripe.Charge) {
     status: 'refunded',
     refund_state: 'approved',
     refund_decided_at: new Date().toISOString(),
+    // Decided at Stripe, whoever had turned the request down before: with their
+    // name left on it, the guest was told the amount they had been quoted and a
+    // charge, over a refund of all of it (Dec 21 2026).
+    refund_decided_by: null,
     refunded_at: new Date().toISOString(),
     refund_amount: refundedCents / 100,
   }
   const refundByPi = () => supabase
     .from('bookings').update(refundFields).neq('status', 'refunded')
-    .eq('stripe_payment_id', piId!).select('id, dispatch, total_paid, gift_card_amount, gift_card_id, refund_quoted_gift')
+    .eq('stripe_payment_id', piId!).select(REFUND_COLUMNS)
   // The metadata fallback may only terminate a booking whose current intent
   // IS this charge's intent, or that never had one stamped (the orphan the
   // fallback exists for). When the row holds a DIFFERENT intent, the charge
@@ -1160,16 +967,23 @@ async function handleChargeRefunded(charge: Stripe.Charge) {
       .from('bookings').update(refundFields).neq('status', 'refunded')
       .eq('id', metaBookingId!)
     if (piId) q = q.or(`stripe_payment_id.is.null,stripe_payment_id.eq.${piId}`)
-    return q.select('id, dispatch, total_paid, gift_card_amount, gift_card_id, refund_quoted_gift')
+    return q.select(REFUND_COLUMNS)
+  }
+  // Rows this very refund ended in an earlier delivery that was cut off before
+  // it finished. The office's own refunds finish themselves (refund_decided_by).
+  const unfinished = () => {
+    const q = supabase.from('bookings').select(REFUND_COLUMNS).eq('status', 'refunded').is('refund_decided_by', null).is('refund_settled_at', null)
+    return metaBookingId ? q.eq('id', metaBookingId).or(`stripe_payment_id.is.null${piId ? `,stripe_payment_id.eq.${piId}` : ''}`) : q.eq('stripe_payment_id', piId!)
   }
 
   // Two-step lookup, mirroring loadBooking: an orphan booking whose
   // stripe_payment_id was never healed matches zero rows by PI, and the
   // refund must then resolve through metadata rather than being consumed.
-  let data: { id: string; dispatch: unknown; total_paid: number | null; gift_card_amount: number | null; gift_card_id: string | null; refund_quoted_gift: number | null }[] | null = null
-  let error: { message: string } | null = null
-  if (piId) ({ data, error } = await refundByPi())
-  if (!error && (!data || data.length === 0) && metaBookingId) ({ data, error } = await refundByMeta())
+  type Ended = { data: RefundRow[] | null; error: { message: string } | null }
+  let ended = (piId ? await refundByPi() : { data: null, error: null }) as unknown as Ended
+  if (!ended.error && !ended.data?.length && metaBookingId) ended = (await refundByMeta()) as unknown as Ended
+  if (!ended.error && !ended.data?.length) ended = (await unfinished()) as unknown as Ended
+  const { data, error } = ended
 
   if (error) {
     console.error('[stripe-webhook] refund status update failed', { pi: piId, error: error.message })
@@ -1197,147 +1011,29 @@ async function handleChargeRefunded(charge: Stripe.Charge) {
       console.warn('[stripe-webhook] charge.refunded matched no refundable booking', { pi: piId, meta: metaBookingId })
     }
   }
-  if (data?.length) {
-    // Record when we learned of the refund, for support conversations.
-    for (const row of data) {
-      const { error: stampErr } = await supabase.rpc('merge_dispatch', {
-        p_booking_id: row.id,
-        p_patch: { refunded_at: new Date().toISOString() },
-      })
-      if (stampErr) console.error('[stripe-webhook] refunded_at stamp failed', { booking: row.id, error: stampErr.message })
-    }
-    // What we kept, from Stripe's own figure against the row's gross.
-    for (const row of data) {
-      // What MAPL kept is measured against what STRIPE actually captured, not
-      // against the whole cart. When a gift card funded part of the booking,
-      // Stripe only ever took total_paid minus the gift share, so subtracting
-      // the refund from the gross billed the gift-funded portion back to the
-      // guest as though it were an administration fee.
-      const grossCents = Math.round(Number(row.total_paid ?? 0) * 100)
-      const giftCents = Math.round(Number(row.gift_card_amount ?? 0) * 100)
-      const capturedCents = Math.max(0, grossCents - giftCents)
-      const { error: chargeErr } = await supabase
-        .from('bookings')
-        .update({ admin_charge: Math.max(0, capturedCents - refundedCents) / 100 })
-        .eq('id', row.id)
-      if (chargeErr) console.error('[stripe-webhook] admin_charge stamp failed', { booking: row.id, error: chargeErr.message })
-    }
-    // Return the gift-funded share. Stripe's refund only ever covers the CASH
-    // it captured; the gift portion never touched Stripe, so without this a
-    // Dashboard refund silently destroys it — the guest loses the whole gift
-    // share of the booking, and no sweep ever repairs it, because the
-    // redemption row sits at 'spent' on a 'refunded' booking forever.
-    //
-    // Amount owed, in order of authority:
-    //   1. refund_quoted_gift — a lodged cancellation request stored the
-    //      policy split (cash made whole first, admin charge out of gift).
-    //   2. No quote (pure Dashboard refund): a FULL cash refund reads as ops
-    //      making the guest whole, so the full gift share returns; a partial
-    //      refund returns the gift share pro-rata.
-    //
-    // Idempotent by construction: this loop only runs for rows the
-    // conditional status flip actually matched (first processing), and
-    // refundToGiftCard claims the 'spent' ledger row before crediting, so
-    // the admin approval route racing this webhook can never double-credit.
-    for (const row of data) {
-      const giftCents = Math.round(Number(row.gift_card_amount ?? 0) * 100)
-      if (!row.gift_card_id || giftCents <= 0) continue
+  if (!data?.length) return
 
-      const { data: ledger } = await supabase
-        .from('gift_card_redemptions')
-        .select('status')
-        .eq('booking_id', row.id)
-        .in('status', ['reserved', 'spent'])
-        .maybeSingle()
+  // The gift card's share, the emails, the calendar and what we kept, each once
+  // however often it is asked (lib/refund-finish). Stripe's refund only ever
+  // covers the CASH it captured: without the first, a refund made by hand
+  // destroyed the guest's gift value.
+  //
+  // This used to run only for the rows the update above had just flipped, so a
+  // delivery cut off after it was never picked up again: Stripe repeated the
+  // message, found the booking refunded, and was told all was well.
+  const owed: string[] = []
+  for (const row of data) {
+    // When we learned of the refund, for support conversations.
+    const { error: stampErr } = await supabase.rpc('merge_dispatch', {
+      p_booking_id: row.id,
+      p_patch: { refunded_at: new Date().toISOString() },
+      p_only_if_absent: 'refunded_at',
+    })
+    if (stampErr) console.error('[stripe-webhook] refunded_at stamp failed', { booking: row.id, error: stampErr.message })
 
-      let ledgerStatus = ledger?.status
-      if (ledgerStatus === 'reserved') {
-        // Out-of-order delivery: the refund landed before payment_intent
-        // .succeeded ever settled the claim. The succeeded handler returns
-        // early on refunded bookings, so nothing else will ever release
-        // this reservation. Hand the whole claim back now.
-        await releaseGiftClaim(supabase, row.id)
-        // Then LOOK: a succeeded delivery already past its paid transition
-        // can settle this same row to 'spent' between our read and the
-        // release, in which case the release matched nothing and the value
-        // is still owed. Fall through to the spent path rather than
-        // consuming the refund as done.
-        const { data: again } = await supabase
-          .from('gift_card_redemptions')
-          .select('status')
-          .eq('booking_id', row.id)
-          .in('status', ['reserved', 'spent'])
-          .maybeSingle()
-        ledgerStatus = again?.status
-        if (ledgerStatus === 'spent') {
-          console.warn('[stripe-webhook] gift claim was settled under the refund; crediting it back as a spent claim', { booking: row.id })
-        } else {
-          continue
-        }
-      }
-      if (ledgerStatus !== 'spent') continue // nothing held, nothing owed
-
-      const grossCents = Math.round(Number(row.total_paid ?? 0) * 100)
-      const capturedCents = Math.max(0, grossCents - giftCents)
-      const quotedGiftCents = row.refund_quoted_gift != null
-        ? Math.round(Number(row.refund_quoted_gift) * 100)
-        : null
-      const owedCents = quotedGiftCents != null
-        ? quotedGiftCents
-        : capturedCents > 0 && refundedCents < capturedCents
-          ? Math.round(giftCents * (refundedCents / capturedCents))
-          : giftCents
-
-      if (owedCents <= 0) continue
-      const credited = await refundToGiftCard(supabase, row.gift_card_id, row.id, owedCents / 100)
-      if (!credited) {
-        // refundToGiftCard reverted the ledger row to 'spent', which is the
-        // durable marker that this credit is still owed. Scream for a human.
-        console.error('[stripe-webhook] CRITICAL: gift share of refund NOT credited', {
-          booking: row.id, gift_card: row.gift_card_id, owed: owedCents / 100,
-        })
-      }
-    }
-    // Notify on BOTH paths. A self-serve cancellation already sent these and
-    // the claimed columns make this a no-op; for a Dashboard refund this is
-    // the only thing that tells the traveler and stands the driver down.
-    //
-    // The result is READ, not dropped. The status flip above already
-    // happened, so no redelivery will ever retry a failed send: a guest who
-    // is not told their refund is coming, or a driver not stood down, is
-    // only fixed by a person, and a person only knows if we page one.
-    const undelivered: { id: string; line: string }[] = []
-    for (const row of data) {
-      const sent = await sendCancellationEmails(row.id, { source: 'dashboard' })
-      if (sent.customer === 'failed' || sent.ops === 'failed') {
-        undelivered.push({
-          id: row.id,
-          line: `${humanizeId(row.id)} (${row.id}): guest email ${sent.customer}, ops stand-down email ${sent.ops}`,
-        })
-      }
-    }
-    if (undelivered.length) {
-      console.error('[stripe-webhook] CRITICAL: refund cancellation emails undelivered', { bookings: undelivered.map((u) => u.line) })
-      const single = undelivered.length === 1
-      await sendOpsAlert(
-        `ACTION NEEDED: refund emails undelivered for ${single ? humanizeId(undelivered[0].id) : `${undelivered.length} bookings`}`,
-        {
-          title: 'Refund emails did not go out',
-          body: `A refund from the Stripe Dashboard cancelled ${single ? 'the booking' : 'the bookings'} below, but the cancellation email to the guest or the stand-down email to operations failed. Nothing will retry it. Tell the guest their refund is on its way, and make sure the driver or operator knows the trip is off.`,
-          lines: undelivered.map((u) => u.line),
-        },
-        single ? [{ name: 'booking_id', value: undelivered[0].id }] : [],
-      )
-    }
-    // Ops calendar cleanup LAST, after every money and email step: this
-    // handler runs its critical section exactly once (the status flip is the
-    // gate), so nothing that matters may wait behind a third-party call. The
-    // calendar fetches are individually timeboxed and never throw, but even a
-    // bounded stall belongs behind the gift credit and the emails, not in
-    // front of them. (Audit finding, 2026-08-22.)
-    for (const row of data) {
-      await removeBookingFromCalendar(row.id)
-    }
-    console.log('[stripe-webhook] booking refunded, dispatch released', data.map((r: { id: string }) => r.id))
+    const out = await finishRefund(supabase, stripe, row)
+    if (out.state !== 'done' || !out.told) owed.push(humanizeId(row.id))
   }
+  console.log('[stripe-webhook] booking refunded, dispatch released', data.map((r) => r.id))
+  if (owed.length) throw new Error(`refund of ${owed.join(', ')} not finished, asking Stripe to send this again`)
 }

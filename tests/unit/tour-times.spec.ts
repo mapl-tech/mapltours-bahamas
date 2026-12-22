@@ -22,6 +22,8 @@ import { buildWebMcpTools, type WebMcpActions } from '../../lib/webmcp-tools'
 const COUNTS: Record<number, number> = {
   // Nassau & Paradise Island, the one region
   201: 2, 202: 5, 203: 4,
+  // The ride to the dolphins: the guests' outing, the most of Blue Lagoon Island's four to six hours with the boat.
+  204: 6,
 }
 
 const byId = (id: number) => experiences.find((e) => e.id === id)!

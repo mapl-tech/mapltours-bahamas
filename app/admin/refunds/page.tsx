@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import RefundQueue from '@/components/admin/RefundQueue'
 import { adminEntryHref } from '@/lib/admin-entry'
+import { readTwice } from '@/lib/read-twice'
 
 /**
  * Refund approval queue.
@@ -41,12 +42,20 @@ export default async function AdminRefundsPage() {
   // Not an admin: the sign-in says which account this is and offers another.
   if (!adminRow) redirect(adminEntryHref('/admin/refunds'))
 
-  const { data: rows } = await svc
+  const { data: rows, error } = await readTwice(() => svc
     .from('bookings')
     .select('*, booking_items(*)')
     .neq('refund_state', 'none')
-    .order('refund_requested_at', { ascending: false })
-    .limit(200)
+    // Requests first, the newest of them on top. A refund made by hand at Stripe
+    // was never asked for, and Postgres puts the ones with no time FIRST: two
+    // hundred of them, and no waiting request would have been on this page.
+    .order('refund_requested_at', { ascending: false, nullsFirst: false })
+    .limit(200))
+  // An empty list says nobody is waiting for their money, and this is not one.
+  if (error) {
+    console.error('[admin/refunds] read failed', error.message)
+    return <Shell><h1 className="adm-h1">Refunds</h1><p className="adm-lead" role="alert">The refund requests could not be read just now, so this page cannot say whether anybody is waiting. Reload it in a moment.</p></Shell>
+  }
 
   return (
     <Shell>

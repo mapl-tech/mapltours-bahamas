@@ -1,15 +1,16 @@
 import type { Metadata } from 'next'
+import { pageMetadata } from '@/lib/page-metadata'
+import { BRAND, CONTACT_EMAIL, SITE_HOST } from '@/lib/region'
 import EditorialPage, { Section } from '@/components/EditorialPage'
 import CookiePreferencesButton from '@/components/CookiePreferencesButton'
 
-export const metadata: Metadata = {
+// Through pageMetadata, as every page: the canonical, og:url and the share tags from the one site address (lib/region
+// SITE_HOST), never typed. A page that set its own alternates kept the layout's share tags, the home page's words.
+export const metadata: Metadata = pageMetadata({
   title: 'Privacy Policy',
-  description:
-    'How MAPL Tours Bahamas collects, uses, stores, and protects your personal information when you book an experience or browse the site.',
-  alternates: {
-    canonical: 'https://mapltoursbahamas.com/privacy',
-  },
-}
+  description: `How ${BRAND} collects, uses, stores, and protects your personal information when you book an experience or browse the site.`,
+  path: '/privacy',
+})
 
 export default function PrivacyPage() {
   return (
@@ -24,8 +25,8 @@ export default function PrivacyPage() {
           registered in Jamaica, and MAPL Tours Limited is the business responsible for the personal information this Policy
           describes. This Policy explains what information we collect, why we collect it, who we share it with, and the
           choices you have. If you have any questions after reading it, email{' '}
-          <a href="mailto:contact@mapltoursbahamas.com" style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
-            contact@mapltoursbahamas.com
+          <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
+            {CONTACT_EMAIL}
           </a>
           .
         </p>
@@ -38,7 +39,7 @@ export default function PrivacyPage() {
           <li><strong>Payment information</strong>, handled directly by Stripe. We never see or store your full card number; we only receive a token plus the last four digits and card brand for receipt display.</li>
           <li><strong>Usage data</strong>, pages you view, experiences you save, and basic device information (browser, OS, screen size) collected through analytics cookies.</li>
           <li><strong>How you found us</strong>, the website, ad or email link that first and most recently brought you here, and the general kind of browser you booked with (for example, Chrome on Linux, never its version or your device), which we save with your booking.</li>
-          <li><strong>Requests from AI assistants</strong>, the trip details an assistant sends through our connector (mapltoursbahamas.com/mcp) when you ask it to price or book a ride or tour: the hotel or tour, dates, flight numbers and party size. We use them only to answer that request and prepare your booking link. When you ask your assistant to pay for a ride for you, it also sends your name, email and phone and a one-time payment token from your wallet, and we keep them with that booking like any other; Stripe processes the payment, and your card number never reaches us. Our logs record which tool was used, never what you asked, and nothing is kept unless you book.</li>
+          <li><strong>Requests from AI assistants</strong>, the trip details an assistant sends through our connector ({SITE_HOST}/mcp) when you ask it to price or book a ride or tour: the hotel or tour, dates, flight numbers and party size. We use them only to answer that request and prepare your booking link. When you ask your assistant to pay for a ride for you, it also sends your name, email and phone and a one-time payment token from your wallet, and we keep them with that booking like any other; Stripe processes the payment, and your card number never reaches us. Our logs record which tool was used, never what you asked, and nothing is kept unless you book.</li>
           <li><strong>Communication</strong>, anything you send us through the contact form or email.</li>
           <li><strong>Referral partners</strong>, if we invite you to refer guests: your name, email address and business name, the codes you make, and the bookings made with them. The bank details you give for your payouts go straight to Wise, our payment provider; we keep only the account holder&rsquo;s name, the last four digits, and whether it is a personal or business account.</li>
           <li><strong>Photographs and video</strong>, images and recordings captured during experiences and transfers, which may include you. See the photography section of our <a href="/terms" style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>Terms of Service</a> for how these are used.</li>
@@ -91,8 +92,8 @@ export default function PrivacyPage() {
         <p style={{ marginTop: 12 }}>
           If your browser sends Do Not Track or Global Privacy Control, the Meta pixel does not load and we do not
           send your details to Meta. To be left out of customer lists, email{' '}
-          <a href="mailto:contact@mapltoursbahamas.com" style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
-            contact@mapltoursbahamas.com
+          <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
+            {CONTACT_EMAIL}
           </a>{' '}and
           we will remove you. You can also control the ads you see in your Facebook and Instagram ad preferences.
         </p>
@@ -111,7 +112,7 @@ export default function PrivacyPage() {
         <p>
           We keep booking records for seven years to satisfy tax and accounting obligations. Account information is
           retained for as long as your account is active. You can request deletion of your account and personal data at
-          any time by emailing contact@mapltoursbahamas.com, we will process the request within 48 hours.
+          any time by emailing {CONTACT_EMAIL}, we will process the request within 48 hours.
         </p>
       </Section>
 
@@ -119,8 +120,8 @@ export default function PrivacyPage() {
         <p>
           Depending on where you live, you may have the right to access, correct, export, or delete the personal
           information we hold about you, and to object to certain uses of it. To exercise any of these rights, email{' '}
-          <a href="mailto:contact@mapltoursbahamas.com" style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
-            contact@mapltoursbahamas.com
+          <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
+            {CONTACT_EMAIL}
           </a>
           {' '}with the words &ldquo;Privacy request&rdquo; in the subject line.
         </p>

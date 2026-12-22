@@ -14,16 +14,16 @@ import TransfersPage, { metadata as transfersMetadata } from '../../app/transfer
 import { generateMetadata as areaMetadata } from '../../app/transfers/to/[area]/page'
 import BlogPage, { generateMetadata as blogMetadata } from '../../app/blog/page'
 import { generateMetadata as postMetadata } from '../../app/blog/[slug]/page'
-import { BRAND, COUNTRY_CODE, SITE_ORIGIN, SOCIAL_PLATFORM_HOMES, brandProfiles } from '../../lib/region'
+import { BRAND, COUNTRY, COUNTRY_CODE, SITE_ORIGIN, SOCIAL_PLATFORM_HOMES, brandProfiles } from '../../lib/region'
 import { cheapestFare, DESTINATIONS, getTransferPrice } from '../../lib/airport-transfers'
-import { singleExperiences } from '../../lib/experiences'
+import { singleExperiences, slugify } from '../../lib/experiences'
 import { BLOG_POSTS, blockStrings } from '../../lib/blog'
 import { HOME_AIRPORT, TRANSFER_AREAS, areaBySlug, areaFares, areaPath, areaZone, driveWords } from '../../lib/transfer-areas'
 import { absoluteUrl, canonicalUrl, pageMetadata, TITLE_SUFFIX } from '../../lib/page-metadata'
 import { exploreCard, homeCard, shareImage } from '../../lib/og/card-data'
-import { BLOG_NAME, BLOG_TITLE, DESCRIPTION_MAX, EXPLORE_TITLE, HOME_TITLE, TITLE_MAX, lowestTourPrice } from '../../lib/seo-copy'
+import { BLOG_NAME, BLOG_TITLE, DESCRIPTION_MAX, EXPLORE_TITLE, HOME_TITLE, TITLE_MAX, lowestTourPrice, tourKinds } from '../../lib/seo-copy'
 import { ORGANIZATION_ID, WEBSITE_ID } from '../../lib/structured-data'
-import { FEATURED_TOURS, organizationJsonLd, priceSpan } from '../../lib/organization-ld'
+import { organizationJsonLd, priceSpan } from '../../lib/organization-ld'
 import { tourPriceFacts } from '../../lib/tour-facts'
 
 const ldOf = (html: string) => Array.from(html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g), (m) => JSON.parse(m[1]))
@@ -96,8 +96,10 @@ describe('the main pages\' titles and descriptions: searched words first, every 
   test('home: the brand, then Nassau transfers and tours; the lowest fare, the count and the lowest tour price', () => {
     expect(homeMetadata.title).toEqual({ absolute: HOME_TITLE })
     expect(HOME_TITLE).toBe(`${BRAND}: Nassau Airport Transfers & Tours`)
+    // The cruise port is the rides' (a ride goes to or from it); the ride to the dolphins, one of the tours, never
+    // starts there, so the line does not promise it of every tour.
     expect(homeMetadata.description).toBe(
-      `Private Nassau airport transfers from $${cheapestFare('one_way')} for two, and ${singleExperiences.length} private tours from $${lowestTourPrice()} for your group, with hotel or cruise port pickup. Book online.`,
+      `Private Nassau airport transfers from $${cheapestFare('one_way')} for two, to your hotel, villa or the cruise port, and ${singleExperiences.length} private tours from $${lowestTourPrice()} for your group. Book online.`,
     )
     expect(lowestTourPrice()).toBe(Math.min(...singleExperiences.map((e) => tourPriceFacts(e).amount)))
     // The site's own card, named: the same address the pages without a card of their own share.
@@ -111,7 +113,11 @@ describe('the main pages\' titles and descriptions: searched words first, every 
     expect(blog.title).toBe(BLOG_TITLE)
     expect((explore.openGraph as { images: Array<{ url: string }> }).images[0].url).toBe(shareImage(exploreCard()).url)
     expect((blog.openGraph as { images: Array<{ url: string }> }).images[0].url).toBe(shareImage(homeCard()).url)
-    expect(explore.description).toContain(`${singleExperiences.length} private Nassau tours from $${lowestTourPrice()} for your group`)
+    // "for your group", or "per group" where the five kinds of tour leave no room for it within 160 characters.
+    expect(explore.description).toMatch(new RegExp(`^${singleExperiences.length} private Nassau tours from \\$${lowestTourPrice()} (for your|per) group: `))
+    // Every kind on sale is named, the ride to the dolphins among them.
+    for (const k of tourKinds()) expect(explore.description).toContain(k)
+    expect(tourKinds()).toContain('a ride to the dolphins')
   })
 
   test('/transfers: the lowest one-way fare in the title', () => {
@@ -168,15 +174,22 @@ describe('structured data', () => {
       expect(Object.values(SOCIAL_PLATFORM_HOMES)).not.toContain(url)
       expect(url).not.toMatch(/jamaica|dominican|mapltoursdr/i)
     }
-    // Every place it says it serves is on the fare card.
-    expect(org.areaServed.filter((p) => p['@type'] === 'AdministrativeArea').map((p) => p.name)).toEqual(Array.from(new Set(DESTINATIONS.map((d) => d.parish))).sort())
+    // Every place it says it serves is on the fare card, an island in the country; never the whole country, which an
+    // engine would read as rides on every island.
+    expect(org.areaServed.map((p) => p.name)).toEqual(Array.from(new Set(DESTINATIONS.map((d) => d.parish))).sort())
+    for (const p of org.areaServed) expect(p).toMatchObject({ '@type': 'AdministrativeArea', containedInPlace: { '@type': 'Country', name: COUNTRY } })
+    // Everything it sells: every tour on sale, then the airport transfers (/transfers' own service).
     const items = org.hasOfferCatalog.itemListElement
-    expect(items).toHaveLength(FEATURED_TOURS.length)
-    for (const o of items) {
-      expect(o.url).toMatch(new RegExp(`^${SITE_ORIGIN}/experience/`))
-      expect(o.availability).toBe('https://schema.org/InStock')
-      expect(o.itemOffered).not.toHaveProperty('touristType')
-    }
+    expect(items).toHaveLength(singleExperiences.length + 1)
+    singleExperiences.forEach((e, i) => {
+      expect(items[i].url).toBe(`${SITE_ORIGIN}/experience/${slugify(e.title)}`)
+      expect(items[i].availability).toBe('https://schema.org/InStock')
+      expect(items[i].itemOffered).not.toHaveProperty('touristType')
+    })
+    const rides = items[items.length - 1] as { url: string; itemOffered: { '@id': string }; priceSpecification: { minPrice: string } }
+    expect(rides.url).toBe(`${SITE_ORIGIN}/transfers`)
+    expect(rides.itemOffered['@id']).toBe(`${SITE_ORIGIN}/transfers#service`)
+    expect(rides.priceSpecification.minPrice).toBe(String(cheapestFare('one_way')))
     // The layout uses it, its first script still the whitespace fix (tests/unit/head-whitespace-fix.spec.ts).
     expect(readFileSync('app/layout.tsx', 'utf8')).toContain('organizationJsonLd(DESCRIPTION)')
   })

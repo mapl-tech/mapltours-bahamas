@@ -37,6 +37,45 @@ export function awaitedPayment(kind: CheckoutKind, now: number = Date.now()): st
   }
 }
 
+/** A request to a checkout that had no good answer: the name the page gave it, and when it went. */
+export interface Unheard { id: string; at: number }
+export interface UnheardStore { read(): Unheard[]; write(list: Unheard[]): void }
+
+/** More than anybody taps in a day; the server reads as many (lib/already-paid unheardBookings). */
+const MOST = 50
+
+/**
+ * The names of the tab's unanswered requests, kept for its next page load (Dec 21 2026).
+ *
+ * The page names each request before it goes and names the unanswered ones on the next, so an order that went through is
+ * never sold again beside another (components/checkout/one-page/intent-session). In memory alone, a reload forgot them:
+ * a trip a gift card had paid for was sold a second time. Names and times only, never the order or the gift card's code.
+ * A day at most, this tab's alone, and where storage is refused the page keeps them for as long as it is open.
+ */
+export function unheardOrders(kind: CheckoutKind, now: () => number = () => Date.now()): UnheardStore {
+  const key = `mapl-unheard:${kind}`
+  return {
+    read() {
+      try {
+        const list = JSON.parse(window.sessionStorage.getItem(key) ?? '[]') as unknown
+        if (!Array.isArray(list)) return []
+        return list
+          .filter((u): u is Unheard => !!u && typeof u.id === 'string' && ID.test(u.id) && typeof u.at === 'number' && now() - u.at >= 0 && now() - u.at <= MAX_AGE_MS)
+          .map((u) => ({ id: u.id, at: u.at }))
+          .slice(-MOST)
+      } catch {
+        return [] // rendered on the server, or storage refused
+      }
+    },
+    write(list) {
+      try {
+        if (list.length) window.sessionStorage.setItem(key, JSON.stringify(list.slice(-MOST)))
+        else window.sessionStorage.removeItem(key)
+      } catch { /* not kept */ }
+    },
+  }
+}
+
 /**
  * The tab has heard. With a booking reference ("MAPL-1A2B3C4D", a confirmation page's own) only that booking is let go:
  * a guest who steps back to an earlier trip's confirmation keeps the one still unheard.

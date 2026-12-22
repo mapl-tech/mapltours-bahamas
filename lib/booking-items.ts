@@ -9,7 +9,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  * (DELETE then INSERT), concurrent same-cart requests can interleave and
  * leave doubled or zero item rows under a still-payable PaymentIntent
  * (audit findings, 2026-08-22). Migration 025's replace_booking_items RPC
- * collapses both into one transaction so concurrent replacements serialize.
+ * collapses both into one transaction, and migration 048 has it lock the
+ * booking first: without the lock two overlapping replacements still doubled
+ * the lines (measured Dec 21 2026). It is asked through 049's order_lines,
+ * which first looks at whose request this is.
  *
  * Deploy-ahead-of-migration doctrine (see lib/checkout-schema.ts): if the
  * function does not exist in the live schema yet, degrade to the legacy
@@ -32,6 +35,12 @@ const COLUMNS_FROM_046 = ['departure_flight_at', 'departure_pickup_calculated_at
  */
 const COLUMNS_FROM_047 = ['place_id', 'priced_as', 'place_distance_m']
 
+/**
+ * Why nothing was written: `closed`, the page has moved on from the request that asked, and one that woke late put the old
+ * flight number back on a corrected ride; `not_pending`, the booking no longer waits to be paid.
+ */
+export type LinesRefused = 'closed' | 'not_pending'
+
 export function withoutColumnsFrom046(rows: Record<string, unknown>[]): Record<string, unknown>[] {
   return rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !COLUMNS_FROM_046.includes(k) && !COLUMNS_FROM_047.includes(k))))
 }
@@ -40,16 +49,19 @@ export async function replaceBookingItems(
   supabase: SupabaseClient,
   bookingId: string,
   rows: Record<string, unknown>[],
-): Promise<{ error: string | null }> {
-  const { error } = await supabase.rpc('replace_booking_items', {
-    p_booking_id: bookingId,
+  /** The page's name for the request that asks (lib/open-order). */
+  attempt: string | null = null,
+): Promise<{ error: string | null; refused?: LinesRefused }> {
+  const { data, error } = await supabase.rpc('order_lines', {
+    p_booking: bookingId,
+    p_attempt: attempt,
     p_items: rows,
   })
-  if (!error) return { error: null }
+  if (!error) return data === 'closed' || data === 'not_pending' ? { error: null, refused: data } : { error: null }
 
   if (error.code === 'PGRST202' || error.code === '42883') {
     console.warn(
-      '[booking-items] replace_booking_items RPC missing (migration 025 not applied); using legacy two-statement fallback',
+      '[booking-items] order_lines RPC missing (migration 049 not applied); using legacy two-statement fallback',
     )
     const del = await supabase.from('booking_items').delete().eq('booking_id', bookingId)
     if (del.error) return { error: del.error.message }

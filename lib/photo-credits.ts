@@ -17,7 +17,7 @@ export interface PhotoCredit {
   licenceUrl: string | null
   /** The page it was published on. */
   source: string
-  /** What we did to it, which the licence asks us to say: "Cropped and colour graded". */
+  /** What we did to it, which the licence asks us to say: "Cropped and color graded". */
   changes: string
 }
 

@@ -8,6 +8,7 @@ import { DRIVER_COLS, type Driver } from '@/lib/drivers'
 import { changeLog } from '@/lib/dispatch-change-server'
 import { rideTimes } from '@/lib/ride-times'
 import { adminEntryHref } from '@/lib/admin-entry'
+import { readTwice } from '@/lib/read-twice'
 
 /**
  * Transfer dispatch console (per booking). Server component: confirms the
@@ -59,7 +60,11 @@ export default async function DispatchPage({ params }: { params: { id: string } 
   // Not an admin: the sign-in says which account this is and offers another.
   if (!adminRow) redirect(adminEntryHref(`/admin/dispatch/${params.id}`))
 
-  const { data: booking } = await svc.from('bookings').select('*, booking_items(*)').eq('id', params.id).maybeSingle()
+  const { data: booking, error: bookingErr } = await readTwice(() => svc.from('bookings').select('*, booking_items(*)').eq('id', params.id).maybeSingle())
+  if (bookingErr) {
+    console.error('[dispatch] booking unreadable', bookingErr.message)
+    return <Shell><h1 className="adm-h1">This booking could not be read</h1><p className="adm-lead" role="alert">Reload the page in a moment. <Link href="/admin/bookings" className="adm-inline-link">Back to bookings</Link></p></Shell>
+  }
   if (!booking) {
     return <Shell><h1 className="adm-h1">Booking not found</h1><p className="adm-lead"><Link href="/admin/bookings" className="adm-inline-link">Back to bookings</Link></p></Shell>
   }

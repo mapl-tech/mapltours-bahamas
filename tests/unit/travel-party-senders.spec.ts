@@ -249,17 +249,19 @@ describe('the other senders keep the same order', () => {
   })
   test("a cancellation: the party's notice only in the branch where the guest's receipt went", () => {
     const src = read('lib/email/cancellation.ts')
-    const branch = src.slice(src.indexOf("result.customer = 'sent'"), src.indexOf('await releaseEmailChannel(supabase, bookingId, CUSTOMER_CHANNEL)'))
+    const branch = src.slice(src.indexOf("result.customer = 'sent'"), src.indexOf('await releaseEmailChannel(supabase, bookingId, CUSTOMER_CHANNEL,'))
     expect(branch).toContain('await sendPartyCancellation(supabase, bookingId)')
     expect(src.match(/sendPartyCancellation\(/g)).toHaveLength(1)
   })
-  test('both confirmation senders give the booker the same link, and send the party nothing', () => {
-    for (const p of ['lib/email/booking.ts', 'app/api/webhooks/stripe/route.ts']) {
-      const src = read(p)
-      expect(src.match(/travelPartyUrl: travelPartyUrl\(booking\.id\),/g), p).toHaveLength(2)
-      expect(src, p).toContain("import { travelPartyUrl } from '@/lib/travel-party-server'")
-      expect(src, p).not.toMatch(/sendToParty|sendPartyConfirmation|booking_party/)
-    }
+  test('the confirmation gives the booker their link and sends the party nothing, from the one sender there is', () => {
+    const src = read('lib/email/booking.ts')
+    expect(src.match(/travelPartyUrl: travelPartyUrl\(booking\.id\),/g)).toHaveLength(2)
+    expect(src).toContain("import { travelPartyUrl } from '@/lib/travel-party-server'")
+    expect(src).not.toMatch(/sendToParty|sendPartyConfirmation|booking_party/)
+    // The webhook had a copy of its own, and it fell behind twice. It has none now (Dec 21 2026).
+    const webhook = read('app/api/webhooks/stripe/route.ts')
+    expect(webhook).toMatch(/import \{ maybeSendOperatorAlert, maybeSendTravelerConfirmation,[^}]*\} from '@\/lib\/email\/booking'/)
+    expect(webhook).not.toMatch(/emails\/(BookingConfirmed|TransferConfirmed|OperatorBookingAlert|TransferOperatorAlert)/)
   })
 })
 
@@ -282,7 +284,6 @@ describe('party addresses reach nothing else', () => {
       'lib/email/cancellation.ts',
       'lib/email/booking.ts',
       'lib/email/review-request.ts',
-      'app/api/webhooks/stripe/route.ts',
       'app/api/travel-party/route.ts',
       'app/api/travel-party/stop/route.ts',
       // The booking number and email check: reads the list to show it once they match; sends nothing.

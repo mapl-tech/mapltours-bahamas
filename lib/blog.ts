@@ -5,6 +5,7 @@
  * Every price, drive and rule in a post is read from where the site keeps it (lib/blog-prices, lib/blog-words), and the
  * checks below fail the build when a post leads nowhere.
  */
+import { dayStartInstant } from './local-time'
 import { AUTO_POSTS } from './blog-auto'
 import { BLOG_ROUTE_CARDS, RIDE_POSTS } from './blog-posts-rides'
 import { BLOG_TOUR_CARDS, TOUR_POSTS } from './blog-posts-tours'
@@ -42,4 +43,13 @@ export function getRelatedPosts(post: BlogPost, limit = 3): BlogPost[] {
 
   const rest = BLOG_POSTS.filter((p) => p.slug !== post.slug && !explicit.some((e) => e.slug === p.slug))
   return [...explicit, ...rest].slice(0, limit)
+}
+
+/**
+ * A post's date ("2026-12-20", as the posts write it) as the instant its day began in Nassau, in ISO with its zone
+ * ("2026-12-20T05:00:00.000Z"): for the structured data, the share tags and the sitemap. A bare date has no zone (Google
+ * asks for one), and read as UTC midnight it is 7 PM the evening before in Nassau.
+ */
+export function postInstantIso(ymd: string): string {
+  return new Date(dayStartInstant(ymd)).toISOString()
 }

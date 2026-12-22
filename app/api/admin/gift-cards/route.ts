@@ -3,6 +3,7 @@ import { createClient as createServerSupabase } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { normalizeGiftCode } from '@/lib/gift-cards'
 import { sendGiftCardEmails } from '@/lib/email/gift-card'
+import { readTwice } from '@/lib/read-twice'
 
 /**
  * Gift-card support desk.
@@ -20,6 +21,12 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const SEARCH_FAILED = 'The search did not go through just now. Please try again.'
+/**
+ * The name a Re-send goes by (lib/email/gift-card `again`), the same for two minutes: pressed again because no answer
+ * came, it is the same copy to the mail service, not another one to the friend.
+ */
+const thisPress = () => new Date(Math.floor(Date.now() / 120_000) * 120_000).toISOString()
 
 async function requireAdmin() {
   const session = createServerSupabase()
@@ -68,7 +75,8 @@ export async function GET(req: Request) {
   // Try an exact code first — that is what support will usually be handed.
   const code = normalizeGiftCode(q)
   if (code) {
-    const { data } = await svc.from('gift_cards').select(COLS).eq('code', code).maybeSingle()
+    const { data, error } = await readTwice(() => svc.from('gift_cards').select(COLS).eq('code', code).maybeSingle())
+    if (error) return NextResponse.json({ error: SEARCH_FAILED }, { status: 500 })
     if (data) return NextResponse.json({ cards: [data] })
   }
 
@@ -83,12 +91,14 @@ export async function GET(req: Request) {
   // privilege escalation, but it is the same defect class as the profile
   // bookings leak and it is one line to close.
   const pattern = `%${q.replace(/[%_,()\\]/g, '')}%`
-  const { data } = await svc
+  const { data, error } = await readTwice(() => svc
     .from('gift_cards')
     .select(COLS)
     .or(`recipient_email.ilike.${pattern},purchaser_email.ilike.${pattern}`)
     .order('created_at', { ascending: false })
-    .limit(50)
+    .limit(50))
+  // "Nothing matched" is an answer, and this is not one.
+  if (error) return NextResponse.json({ error: SEARCH_FAILED }, { status: 500 })
 
   return NextResponse.json({ cards: data ?? [] })
 }
@@ -96,10 +106,15 @@ export async function GET(req: Request) {
 /**
  * Support actions.
  *
- *   resend          re-deliver the card (clears the delivery claim first)
- *   correct_email   fix a mistyped recipient address, then re-deliver
+ *   resend          deliver the card again
+ *   correct_email   fix a mistyped recipient address, then deliver it there
  *   void            kill a card, e.g. after a chargeback on the purchase
  *   reactivate      undo a void, only for a card that was paid for
+ *
+ * A write the database did not take is said to have failed. Unread, a void that
+ * never happened came back as "was already void", with the card still good for
+ * its balance, and a new address that was never saved as "sent there", when the
+ * code had gone to the old one again (Dec 21 2026).
  */
 export async function POST(req: Request) {
   const gate = await requireAdmin()
@@ -116,11 +131,12 @@ export async function POST(req: Request) {
   const { id, action } = body
   if (!id || !action) return NextResponse.json({ error: 'Missing id or action.' }, { status: 400 })
 
-  const { data: card } = await svc
+  const { data: card, error: cardErr } = await readTwice(() => svc
     .from('gift_cards')
     .select('id, status, balance, recipient_email, paid_at')
     .eq('id', id)
-    .maybeSingle()
+    .maybeSingle())
+  if (cardErr) return NextResponse.json({ error: 'That card could not be read just now, so nothing was changed. Please try again.' }, { status: 500 })
   if (!card) return NextResponse.json({ error: 'No such gift card.' }, { status: 404 })
 
   switch (action) {
@@ -129,9 +145,14 @@ export async function POST(req: Request) {
       if (!EMAIL_RE.test(email)) {
         return NextResponse.json({ error: 'Please enter a valid email address.' }, { status: 400 })
       }
-      // Clearing delivered_at releases the claim so the resend below can take it.
-      await svc.from('gift_cards').update({ recipient_email: email, delivered_at: null }).eq('id', id)
-      const emails = await sendGiftCardEmails(id)
+      // Undelivered again until it reaches the new address, so one that cannot
+      // be sent now is on the list of those, and the job tries it.
+      const { data: moved, error } = await svc.from('gift_cards').update({ recipient_email: email, delivered_at: null }).eq('id', id).select('id').maybeSingle()
+      if (error || !moved) {
+        console.error('[gift-cards] new address not saved', id, error?.message)
+        return NextResponse.json({ error: 'The new address was not saved, so nothing was sent. Please try again.' }, { status: 500 })
+      }
+      const emails = await sendGiftCardEmails(id, { again: thisPress() })
       return NextResponse.json({ ok: true, recipientEmail: email, emails })
     }
 
@@ -142,21 +163,24 @@ export async function POST(req: Request) {
           { status: 409 },
         )
       }
-      await svc.from('gift_cards').update({ delivered_at: null }).eq('id', id)
-      const emails = await sendGiftCardEmails(id)
+      const emails = await sendGiftCardEmails(id, { again: thisPress() })
       return NextResponse.json({ ok: true, emails })
     }
 
     case 'void': {
       // Deliberately allowed from any state: the usual reason is a chargeback
       // on the purchase, and the card must stop being spendable immediately.
-      const { data: voided } = await svc
+      const { data: voided, error } = await svc
         .from('gift_cards')
         .update({ status: 'void' })
         .eq('id', id)
         .neq('status', 'void')
         .select('id')
         .maybeSingle()
+      if (error) {
+        console.error('[gift-cards] CRITICAL: a card was not voided', id, error.message)
+        return NextResponse.json({ error: 'The card may still be good: it could not be voided just now. Please press Void again.' }, { status: 500 })
+      }
       return NextResponse.json({ ok: true, changed: !!voided })
     }
 
@@ -168,7 +192,7 @@ export async function POST(req: Request) {
       if (!card.paid_at) {
         return NextResponse.json({ error: 'This card was never paid for, so it cannot be reactivated.' }, { status: 409 })
       }
-      const { data: revived } = await svc
+      const { data: revived, error } = await svc
         .from('gift_cards')
         .update({ status: Number(card.balance) > 0 ? 'active' : 'depleted' })
         .eq('id', id)
@@ -176,6 +200,7 @@ export async function POST(req: Request) {
         .not('paid_at', 'is', null)
         .select('id')
         .maybeSingle()
+      if (error) return NextResponse.json({ error: 'The card could not be reactivated just now. Please try again.' }, { status: 500 })
       return NextResponse.json({ ok: true, changed: !!revived })
     }
 

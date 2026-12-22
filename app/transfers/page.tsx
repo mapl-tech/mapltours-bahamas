@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import TransfersView from '@/components/transfers/TransfersView'
-import { ZONES, DESTINATIONS, INCLUDED_WORDS, MAX_TRANSFER_PASSENGERS, extraGuestWords, getTransferPrice, zoneFromPrice, reopensAhead } from '@/lib/airport-transfers'
+import { ZONES, DESTINATIONS, INCLUDED_PASSENGERS, INCLUDED_WORDS, MAX_TRANSFER_PASSENGERS, extraGuestWords, getTransferPrice, zoneFromPrice, reopensAhead } from '@/lib/airport-transfers'
 import { TRANSFER_FAQS } from '@/lib/airport-transfers-content'
 import { HERO } from '@/lib/images'
 import { AIRPORTS, AIRPORT_CODES } from '@/lib/airports'
 import { BRAND, COUNTRY, COUNTRY_CODE, SITE_ORIGIN } from '@/lib/region'
-import { areaLinks } from '@/lib/transfer-areas'
+import { areaLinks, driveWords } from '@/lib/transfer-areas'
+import { areaServedPlaces } from '@/lib/organization-ld'
 import { pageMetadata } from '@/lib/page-metadata'
 import { shareImage, transfersCard } from '@/lib/og/card-data'
 import { transfersDescription, transfersTitle } from '@/lib/seo-copy'
@@ -19,7 +20,9 @@ const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, 
 const AIRPORT_NAMES = listAnd(AIRPORT_CODES.map((c) => AIRPORTS[c].short))
 /** "Paradise Island, Cable Beach, Downtown Nassau, ...": each area once, read from the card. */
 const AREA_NAMES = listAnd(Array.from(new Set(Object.values(ZONES).map((z) => z.label.split(' & ')[0]))))
-/** What a fare covers, as an offer states it. */
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+/** What a fare covers, as an offer states it: the one-way offers' words, then the round trips' (an extra guest adds more to two rides). */
+const COVERS_ROUND_TRIP = `For ${INCLUDED_WORDS} in a private vehicle; each extra guest adds ${extraGuestWords('round_trip')} to a round trip, up to ${MAX_TRANSFER_PASSENGERS}. One fare for every hotel in the area.`
 const COVERS = `For ${INCLUDED_WORDS} in a private vehicle; each extra guest adds ${extraGuestWords('one_way')} one way, up to ${MAX_TRANSFER_PASSENGERS}. One fare for every hotel in the area.`
 // The searched words and the lowest one-way fare first (60 characters at most before the layout's brand suffix),
 // the areas and the fare in the description: every figure from the fare card (lib/seo-copy).
@@ -71,7 +74,7 @@ function buildStructuredData() {
     serviceType: 'Airport transfer',
     name: `${BRAND}, Private Airport Transfers`,
     description:
-      `Private fixed-price airport transfers from ${AIRPORT_NAMES} to hotels, resorts, villas and the cruise port in Nassau and Paradise Island, ${COUNTRY}: ${AREA_NAMES}. Private drivers, flight tracking, meet-and-greet at arrivals, flexible cancellation within 48 hours of booking.`,
+      `Private fixed-price airport transfers from ${AIRPORT_NAMES} to hotels, resorts, villas and the cruise port in Nassau and Paradise Island, ${COUNTRY}: ${AREA_NAMES}. Private drivers, flight tracking, your driver waiting at arrivals with your name, flexible cancellation within 48 hours of booking.`,
     image: HERO.startsWith('http') ? HERO : `${SITE_URL}${HERO}`,
     url: PAGE_URL,
     brand: { '@type': 'Brand', name: BRAND },
@@ -85,22 +88,21 @@ function buildStructuredData() {
     },
     // Geographic coverage: every area on the fare card, so search engines tie
     // the service to each.
-    areaServed: [
-      { '@type': 'Country', name: COUNTRY },
-      ...Array.from(new Set(DESTINATIONS.map((d) => d.parish))).sort().map((name) => ({ '@type': 'AdministrativeArea', name })),
-    ],
-    // Departure points: the airports (lib/airports), each with its code and coordinates.
-    location: AIRPORT_CODES.map((code) => ({
-      '@type': 'Airport',
-      name: AIRPORTS[code].name,
-      iataCode: code,
-      address: { '@type': 'PostalAddress', addressLocality: AIRPORTS[code].city, addressRegion: AIRPORTS[code].province, addressCountry: COUNTRY_CODE },
-      geo: { '@type': 'GeoCoordinates', latitude: AIRPORTS[code].lat, longitude: AIRPORTS[code].lng },
-    })),
+    // The islands it drives on, in the country; never the whole country (lib/organization-ld areaServedPlaces).
+    areaServed: areaServedPlaces(),
+    // Where the service starts: the airports (lib/airports), each with its code and coordinates, as the channel's
+    // serviceLocation (a Place). `location` is not a property of a Service (schema.org): a validator drops it.
     availableChannel: {
       '@type': 'ServiceChannel',
       serviceUrl: PAGE_URL,
       availableLanguage: ['en'],
+      serviceLocation: AIRPORT_CODES.map((code) => ({
+        '@type': 'Airport',
+        name: AIRPORTS[code].name,
+        iataCode: code,
+        address: { '@type': 'PostalAddress', addressLocality: AIRPORTS[code].city, addressRegion: AIRPORTS[code].province, addressCountry: COUNTRY_CODE },
+        geo: { '@type': 'GeoCoordinates', latitude: AIRPORTS[code].lat, longitude: AIRPORTS[code].lng },
+      })),
     },
     offers: {
       '@type': 'AggregateOffer',
@@ -113,6 +115,9 @@ function buildStructuredData() {
         {
           '@type': 'Offer',
           name: `One-way transfer, ${z.label}, from ${z.airport}`,
+          // One fare for every hotel in the area, so the price itself, for the party it covers.
+          price: String(zoneFromPrice(z.code, 'one_way')),
+          eligibleQuantity: { '@type': 'QuantitativeValue', minValue: 1, maxValue: INCLUDED_PASSENGERS, unitText: 'passengers' },
           priceSpecification: {
             '@type': 'PriceSpecification',
             minPrice: String(zoneFromPrice(z.code, 'one_way')),
@@ -121,11 +126,14 @@ function buildStructuredData() {
           priceCurrency: 'USD',
           availability: 'https://schema.org/InStock',
           areaServed: z.label,
-          description: `${z.duration}. ${COVERS}`,
+          // The drive in words ("About 25 to 45 minutes"): the card's own "25–45 min" carries an en dash.
+          description: `${upperFirst(driveWords(z))}. ${COVERS}`,
         },
         {
           '@type': 'Offer',
           name: `Round-trip transfer, ${z.label}, from ${z.airport}`,
+          price: String(zoneFromPrice(z.code, 'round_trip')),
+          eligibleQuantity: { '@type': 'QuantitativeValue', minValue: 1, maxValue: INCLUDED_PASSENGERS, unitText: 'passengers' },
           priceSpecification: {
             '@type': 'PriceSpecification',
             minPrice: String(zoneFromPrice(z.code, 'round_trip')),
@@ -134,7 +142,7 @@ function buildStructuredData() {
           priceCurrency: 'USD',
           availability: 'https://schema.org/InStock',
           areaServed: z.label,
-          description: `${z.duration}, both ways. ${COVERS}`,
+          description: `${upperFirst(driveWords(z))}, both ways. ${COVERS_ROUND_TRIP}`,
         },
       ]),
     },
@@ -146,26 +154,18 @@ function buildStructuredData() {
       // from the charged one.
       itemListElement: DESTINATIONS.map((d) => {
         const ow = getTransferPrice(d.id, 'one_way')
-        const rt = getTransferPrice(d.id, 'round_trip')
         // Kept deliberately lean, because every field is paid for once per
-        // hotel and again in the RSC payload. `price` is the one-way fare (the
-        // figure people compare on) and the round trip rides in a single extra
-        // spec. Who the fare covers is stated once on the service above rather
-        // than repeated on every offer.
+        // hotel and again in the RSC payload. The offer is the one-way ride (the
+        // figure people compare on); each area's round trip is its own offer
+        // above, and the hotel's page has both. A round trip once rode here in a
+        // priceSpecification, which schema.org reads as this same offer's price:
+        // one offer, two prices. Who the fare covers is stated once on the
+        // service above rather than repeated on every offer.
         return {
           '@type': 'Offer',
+          name: 'One way',
           priceCurrency: 'USD',
           ...(ow != null ? { price: String(ow) } : {}),
-          ...(rt != null
-            ? {
-                priceSpecification: {
-                  '@type': 'UnitPriceSpecification',
-                  name: 'Round trip',
-                  price: String(rt),
-                  priceCurrency: 'USD',
-                },
-              }
-            : {}),
           // A resort shut for renovation is not in stock, and saying so beats
           // quoting a fare for a closed hotel.
           availability: reopensAhead(d.reopens)

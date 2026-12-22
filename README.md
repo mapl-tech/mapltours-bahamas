@@ -1,6 +1,6 @@
 # MAPL Tours Bahamas
 
-Private airport rides and private tours in Nassau and on Paradise Island, booked and paid online. The sister site of MAPL Tours Jamaica and MAPL Tours Dominican Republic.
+Private airport rides and private tours in Nassau and on Paradise Island, booked and paid online. The sister site of MAPL Tours Jamaica.
 
 Next.js 14, TypeScript, Supabase, Stripe, Resend, Netlify.
 

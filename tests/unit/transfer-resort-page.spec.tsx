@@ -197,7 +197,7 @@ describe('intro copy', () => {
     }
   })
 
-  test('structured data: the ride as a TaxiService by the business, its offers per vehicle for 1 or 2 guests, and where it sits', () => {
+  test('structured data: the ride as a TaxiService by the business, its offers per ride for 1 or 2 guests with what each extra guest adds, and where it sits', () => {
     expect(BRAND).toBe('MAPL Tours Bahamas')
     for (const d of DESTINATIONS) {
       const { ld } = render(d.id)
@@ -216,9 +216,17 @@ describe('intro copy', () => {
         expect(o.url, d.id).toBe(url)
         expect(o.priceSpecification['@type']).toBe('UnitPriceSpecification')
         expect(o.priceSpecification.price).toBe(o.price)
-        expect(o.priceSpecification.referenceQuantity).toMatchObject({ value: 1, unitText: 'vehicle' })
+        // A ride's fare, never "per vehicle" (the sisters' words, CLAUDE.md).
+        expect(o.priceSpecification.referenceQuantity).toMatchObject({ value: 1, unitText: 'ride' })
         expect(o.eligibleQuantity).toMatchObject({ minValue: 1, maxValue: 2 })
       }
+      // What each guest after two adds to this ride, each trip its own, from the prices checkout charges.
+      const step = (trip: 'one_way' | 'round_trip') => {
+        const s = Array.from({ length: 5 }, (_, i) => getTransferPrice(d.id, trip, i + 3)! - getTransferPrice(d.id, trip, i + 2)!)
+        return Math.min(...s) === Math.max(...s) ? `$${s[0]}` : `$${Math.min(...s)} to $${Math.max(...s)}`
+      }
+      expect(offers[0].description, d.id).toBe(`For 1 or 2 guests; each extra guest adds ${step('one_way')} one way, up to 7 in all.`)
+      expect(offers[1].description, d.id).toBe(`For 1 or 2 guests; each extra guest adds ${step('round_trip')} to the round trip, up to 7 in all.`)
       const crumbs = graph.find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement as Array<LdNode>
       expect(crumbs.map((c) => c.item), d.id).toEqual([SITE_ORIGIN, `${SITE_ORIGIN}/transfers`, `${SITE_ORIGIN}${areaPath(area)}`, url])
     }
@@ -258,10 +266,11 @@ describe('titles, descriptions and indexing', () => {
       expect((meta.twitter as { title?: string })?.title, d.id).toBe(title)
     }
     const t = (id: string) => ridePageTitle(getDestination(id)!)
-    expect(t('grand-hyatt-baha-mar')).toBe('Nassau Airport to Grand Hyatt Baha Mar: $27')
-    expect(t('sls-baha-mar')).toBe('Nassau Airport to SLS Baha Mar: Private Transfer, $27')
+    // Whom the fare covers, where it fits in 60 characters ("$27 for Two"): a bare price reads as one per person.
+    expect(t('grand-hyatt-baha-mar')).toBe('Nassau Airport to Grand Hyatt Baha Mar: Private, $27 for Two')
+    expect(t('sls-baha-mar')).toBe('Nassau Airport to SLS Baha Mar: Private, $27 for Two')
     // A bracketed note, or a second place after a slash, is left for the page itself.
-    expect(t('nassau-cruise-port')).toBe('Nassau Airport to Nassau Cruise Port: Private Transfer, $47')
+    expect(t('nassau-cruise-port')).toBe('Nassau Airport to Nassau Cruise Port: Private, $47 for Two')
     expect(t('courtyard-nassau-downtown')).toBe('Nassau Airport to Courtyard by Marriott Nassau Downtown: $44')
     expect(t('paradise-island-other')).toMatch(/^Any Hotel or Villa on Paradise Island/)
     expect(t('cable-beach-other')).toMatch(/^Any Hotel or Villa in Cable Beach/)

@@ -8,10 +8,12 @@ import { pageMetadata } from '@/lib/page-metadata'
 import { hotelPageCard, shareImage } from '@/lib/og/card-data'
 import { breadcrumbList, orgRef } from '@/lib/structured-data'
 import { isIndexedRidePage, ridePageDescription, ridePageName, ridePageTitle } from '@/lib/ride-pages'
-import { areaName, areaOf, areaPath } from '@/lib/transfer-areas'
+import { areaName, areaOf, areaPath, placeExtraGuestWords } from '@/lib/transfer-areas'
 import {
   DESTINATIONS,
   INCLUDED_PASSENGERS,
+  INCLUDED_WORDS,
+  MAX_TRANSFER_PASSENGERS,
   getTransferPrice,
   reopensAhead,
   resortSlug,
@@ -72,21 +74,27 @@ export default function ResortTransferPage({ params }: { params: { resort: strin
   // INCLUDED_PASSENGERS guests, so the offer says what the figure buys and for
   // how many.
   const availability = reopensAhead(dest.reopens) ? 'https://schema.org/PreOrder' : 'https://schema.org/InStock'
-  const offer = (name: string, price: number) => ({
-    '@type': 'Offer',
-    name,
-    url,
-    price,
-    priceCurrency: 'USD',
-    availability,
-    priceSpecification: {
-      '@type': 'UnitPriceSpecification',
+  // The fare is the ride's, for the party it covers (never "per vehicle": the sisters' words, CLAUDE.md), and the
+  // offer says what each guest after that adds to this ride, so the figure is never read as the most it takes.
+  const offer = (name: string, price: number, tripType: 'one_way' | 'round_trip') => {
+    const extra = placeExtraGuestWords(dest.id, tripType)
+    return {
+      '@type': 'Offer',
+      name,
+      url,
       price,
       priceCurrency: 'USD',
-      referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'C62', unitText: 'vehicle' },
-    },
-    eligibleQuantity: { '@type': 'QuantitativeValue', minValue: 1, maxValue: INCLUDED_PASSENGERS, unitText: 'passengers' },
-  })
+      availability,
+      description: `For ${INCLUDED_WORDS}${extra ? `; each extra guest adds ${extra} ${tripType === 'round_trip' ? 'to the round trip' : 'one way'}, up to ${MAX_TRANSFER_PASSENGERS} in all` : ''}.`,
+      priceSpecification: {
+        '@type': 'UnitPriceSpecification',
+        price,
+        priceCurrency: 'USD',
+        referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'C62', unitText: 'ride' },
+      },
+      eligibleQuantity: { '@type': 'QuantitativeValue', minValue: 1, maxValue: INCLUDED_PASSENGERS, unitText: 'passengers' },
+    }
+  }
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -101,8 +109,8 @@ export default function ResortTransferPage({ params }: { params: { resort: strin
         provider: orgRef,
         ...(area ? { areaServed: { '@type': 'Place', name: `${areaName(area)}, ${HOME_CITY}, ${COUNTRY}`, url: `${SITE_URL}${areaPath(area)}` } } : {}),
         offers: [
-          ...(oneWay != null ? [offer('One way', oneWay)] : []),
-          ...(roundTrip != null ? [offer('Round trip', roundTrip)] : []),
+          ...(oneWay != null ? [offer('One way', oneWay, 'one_way')] : []),
+          ...(roundTrip != null ? [offer('Round trip', roundTrip, 'round_trip')] : []),
         ],
       },
       breadcrumbList(

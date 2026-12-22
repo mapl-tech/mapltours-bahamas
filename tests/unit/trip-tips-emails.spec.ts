@@ -241,7 +241,7 @@ const EXTRA_LINE = `Each extra guest adds ${range(Math.min(...EXTRAS), Math.max(
 const GROUPS_LINE = `Groups of ${MAX_TRANSFER_PASSENGERS + 1} or more get a price by email.`
 const UNDER_TABLE = `${EXTRA_LINE} Only need one way? Fares start at $${ONE_WAY_MIN}. ${GROUPS_LINE}`
 /** p2's three, which are the catalogue's three: the flamingos and the Fish Fry, the sights in two hours, a driver for half a day. */
-const P2_IDS = [202, 201, 203]
+const P2_IDS = [202, 201, 203, 204]
 const exp = (id: number) => experiences.find((e) => e.id === id)!
 /** The row a tour guest's pickup place has on the card: their hotel's, or the port's when they come off a ship. */
 const rowFor = (ctx: TipContext): TransferDestination | undefined =>
@@ -627,10 +627,10 @@ describe('the numbers and names come from the site', () => {
     expect(pick('t1_airport_ride', 2).text).toContain(`\n\n${EXTRA_LINE} ${GROUPS_LINE}\n\n`)
   })
 
-  test('p2: the catalogue’s three tours, each with its duration and its price for the group, the limit beside it', () => {
+  test('p2: the catalogue’s four tours, each with its duration and its price for the group, the limit beside it', () => {
     const t = pick('p2_tours').text
     expect([...P2_TOUR_IDS]).toEqual(P2_IDS)
-    // All of them: a tour added to the catalogue makes "all three" untrue, so it fails here.
+    // All of them: a tour added to the catalogue makes "all four" untrue, so it fails here.
     expect(experiences.map((e) => e.id).sort()).toEqual([...P2_IDS].sort())
     for (const id of P2_IDS) {
       const e = exp(id)
@@ -643,8 +643,11 @@ describe('the numbers and names come from the site', () => {
       expect(tourPrice(e.pricing, limit + 1), `${id}`).toBeGreaterThan(tourPrice(e.pricing, 1))
       expect(t).toContain(`${e.title.replace(/'/g, '’')} (${e.duration}): $${tourPrice(e.pricing, 1)} for up to ${limit} people`)
     }
-    expect(t).toContain('Every tour is just your group and your own licensed local driver, in a private car or van, with pickup at your hotel, your villa or the cruise port. Here are all three, each with one price for the group:')
-    expect(t).toContain('Times run from pickup to drop-off. Entry fees and lunch are paid there, as you go. On a cruise? Your driver picks you up at the Nassau Cruise Port and plans the time around your ship’s all-aboard time.')
+    // Hotel or villa: the ride to the dolphins does not pick up at the port (Dolphin Encounters asks cruise guests to
+    // book through their ship), so the line every tour shares no longer names it.
+    expect(t).toContain('Every tour is just your group and your own licensed local driver, in a private car or van, with pickup at your hotel or your villa. Here are all four, each with one price for the group:')
+    // The cruise line under the table of every tour names the exception (lib/tour-facts hotelOnlyTours).
+    expect(t).toContain('Times run from pickup to drop-off. Entry fees and lunch are paid there, as you go. On a cruise? Your driver picks you up at the Nassau Cruise Port and plans the time around your ship’s all-aboard time, on every tour but the Ride to the Dolphins and Back, which starts at a hotel or villa.')
     // One region, every ride area in it, so one price a tour and no "from" in the table.
     expect(new Set(Object.values(TOUR_ZONE_OF_AREA))).toEqual(new Set(['nassau']))
     expect(t).not.toMatch(/: from \$/)
@@ -654,7 +657,8 @@ describe('the numbers and names come from the site', () => {
 
   test('p2: the preheader’s price is the cheapest tour’s, with its unit, and stands beside nothing the price leaves out', () => {
     const pre = pick('p2_tours').preheader
-    const cheapest = Math.min(...P2_IDS.map((id) => tourPrice(exp(id).pricing, 1)))
+    // Of the three days out it names: the ride to the dolphins' $120 leaves out the dolphin program, paid to the attraction.
+    const cheapest = Math.min(...P2_IDS.filter((id) => id !== 204).map((id) => tourPrice(exp(id).pricing, 1)))
     for (const m of Array.from(pre.matchAll(/\$\d[\d,]*( for up to \d people)?/g))) expect(m[1], m[0]).toBeTruthy()
     expect(pre).toBe(`Flamingos and the Fish Fry, the sights of old Nassau, or a plan of your own: from $${cheapest} for up to 5 people, with pickup included.`)
     expect(tourPrice(exp(201).pricing, 5)).toBe(cheapest)
@@ -839,8 +843,9 @@ describe('the numbers and names come from the site', () => {
   test('private tours, the cruise pickup and what is paid there are the site’s own words, read from its help page', () => {
     const help = sourceWords('lib/help-faqs.ts')
     for (const words of [
-      // p2's lede, t2 and every "private car or van".
-      'Every tour picks you up and brings you back in a private car or van, just your group and your driver: at your hotel or villa in Nassau, on Cable Beach or on Paradise Island, at Nassau airport, or at the Nassau Cruise Port.',
+      // p2's lede, t2 and every "private car or van". Where the tours pick up is the tours' own (lib/tour-facts
+      // toursPickupPhrase): the ride to the dolphins starts at a hotel or villa, never the airport or the cruise port.
+      'Every tour picks you up and brings you back in a private car or van, just your group and your driver. Our tours come with ${toursPickupPhrase()}.',
       'Either way the transport is in the price you see',
       // "Entry fees and lunch are paid there, as you go."
       "and lunch at the Fish Fry are paid there, so you choose what you do and what you eat.",
@@ -1238,6 +1243,7 @@ describe('photos: the site’s own pictures of Nassau, email-safe, listed with t
       queensStaircase: /Queen[’']s Staircase/,
       flamingos: /flamingo/i,
       quietBeach: /beach/i,
+      dolphins: /dolphin/i,
       parliamentSquare: /Parliament/,
     }
     for (const [name, p] of Object.entries(PHOTOS) as Array<[keyof typeof PHOTOS, (typeof PHOTOS)[keyof typeof PHOTOS]]>) {

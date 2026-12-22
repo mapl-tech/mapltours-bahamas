@@ -39,6 +39,8 @@ describe('llms.txt and llms-full.txt ride fares', () => {
 
   test('the fare table is what checkout charges, to every area, for 1 or 2 and each party to the seats', () => {
     expect(body).toContain(`| Area | Trip | 1 or 2 guests | ${SIZES.slice(1).map((n) => `${n} guests`).join(' | ')} |`)
+    // Each cell is the whole party's fare, as checkout charges it, and the line over the table says so.
+    expect(body).toContain('Each fare is the total for the whole party, not a price per person:\n\n| Area | Trip |')
     expect(TRANSFER_AREAS).toHaveLength(7)
     for (const a of TRANSFER_AREAS) {
       expect(fare(rowsOf(a.slug)[0].id, 'one_way', 1), a.slug).toBe(fare(rowsOf(a.slug)[0].id, 'one_way', 2))

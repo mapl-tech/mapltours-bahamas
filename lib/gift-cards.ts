@@ -20,7 +20,7 @@ export const GIFT_VALID_MONTHS = 24
  * metadata.kind on this site's gift card PaymentIntents: a kind of this site's own.
  *
  * The family's sites may share one Stripe account (two of them do), and Stripe sends every event in an account to every
- * webhook in it. MAPL Tours Jamaica's cards are 'gift_card' and MAPL Tours Dominican Republic's 'do_gift_card': a sale
+ * webhook in it. The sisters' cards are 'gift_card' and 'do_gift_card': a sale
  * of either would look like a card this site never sold, and a sale of ours like one of theirs. With its own kind each
  * site's webhook reads a sister's sale as an unknown booking and acknowledges it.
  */

@@ -6,16 +6,17 @@ import { join } from 'node:path'
 import ReviewCarousel from '@/components/ReviewCarousel'
 import PickupQuote from '@/components/transfers/PickupQuote'
 import { experiences } from '@/lib/experiences'
-import { PARTNER_RATING, PARTNER_REVIEWS, PICKUP_QUOTE, type PartnerReview } from '@/lib/partner-reviews'
+import { PARTNER_LISTING, PARTNER_RATING, PARTNER_REVIEWS, PICKUP_QUOTE, type PartnerReview } from '@/lib/partner-reviews'
 
 /**
  * What travellers say about the local team, on the transfer pages (lib/partner-reviews, components/ReviewCarousel).
  *
- * There is nothing to quote yet, so today the site shows no review, no score and no claim of either, and this holds it
- * to that. The rules a real one will have to meet are written as a check that the lists are put through as they stand,
- * and that is shown here catching each fault in made-up reviews: every quote word for word from a source kept in
- * docs/partners, a reviewer as a first name and an initial, the operator never named, the score said as the team's and
- * never the site's, no stars on a single review and no review markup.
+ * Since Dec 20 2026 the team's Google reviews, from the owner's paste (docs/partners/jermaine-google-reviews.md), and
+ * the listing's score and count by the owner's word (5.0, from 20 reviews). The rules are a
+ * check that the lists are put through as they stand, shown here catching each fault in made-up reviews: every quote
+ * word for word from a source kept in docs/partners, a reviewer as a first name and an initial, the operator never
+ * named, nothing on price, WhatsApp or a guide, the score (once there is one) said as the team's and never the site's,
+ * no stars on a single review and no review markup.
  */
 
 const ROOT = process.cwd()
@@ -25,10 +26,11 @@ const draw = (component: Parameters<typeof createElement>[0], props: object = {}
 
 type Rating = NonNullable<typeof PARTNER_RATING>
 type Quote = NonNullable<typeof PICKUP_QUOTE>
-interface Shown { reviews: PartnerReview[]; rating: Rating | null; pickup: Quote | null; source: string }
+type Listing = NonNullable<typeof PARTNER_LISTING>
+interface Shown { reviews: PartnerReview[]; listing: Listing | null; rating: Rating | null; pickup: Quote | null; source: string }
 
 /** Everything wrong with a set of reviews, in words: nothing, when they may be shown. */
-function faults({ reviews, rating, pickup, source }: Shown): string[] {
+function faults({ reviews, listing, rating, pickup, source }: Shown): string[] {
   const body = flat(source)
   const out: string[] = []
   for (const r of [...reviews, ...(pickup ? [pickup] : [])]) {
@@ -40,26 +42,52 @@ function faults({ reviews, rating, pickup, source }: Shown): string[] {
     const [first, ...rest] = r.reviewer.split(' ')
     if (!rest.some((w) => `${first} ${w[0]}.` === r.name)) out.push(`${r.reviewer} shows as ${r.name}`)
     if (/jermaine|viator|getyourguide/i.test(r.quote)) out.push(`${r.reviewer}: the quote names the operator or another seller`)
+    // His fares are not the site's, which carry the booking service and the card's fee; the site offers no WhatsApp line
+    // and no separate guide.
+    if (/pric|cheap|afford|\bfares?\b|hailing|\$|whatsapp|\bguides?\b/i.test(r.quote)) out.push(`${r.reviewer}: the quote is about price, WhatsApp or a guide`)
+    // A run of whole sentences: it starts as a sentence does.
+    if (!/^[A-Z]/.test(r.quote)) out.push(`${r.reviewer}: the quote starts in the middle of a sentence`)
   }
   for (const r of reviews) if (r.highlight && !r.quote.includes(r.highlight)) out.push(`${r.reviewer}: the heavier phrase is not in the quote`)
   if (new Set(reviews.map((r) => r.reviewer)).size !== reviews.length) out.push('a reviewer is shown twice')
-  // The band needs both, and the area pages' note about "the reviews on this page" follows the score alone.
-  if (reviews.length && !rating) out.push('reviews with no score: the band draws nothing')
+  // The band says where the reviews are from on every card; a score is said only once it has been read, from there.
+  if (reviews.length && !listing) out.push('reviews with no listing to say they are from: the band draws nothing')
   if (rating && !reviews.length) out.push('a score with no reviews to show')
-  if (rating && !(body.includes(rating.score) && body.includes(`${rating.count} reviews`))) out.push("the score and the count are not the source's")
+  if (rating && !(body.includes(rating.score) && (rating.count === null || body.includes(`${rating.count} reviews`)))) out.push("the score and the count are not the source's")
+  if (rating && listing && rating.site !== listing.site) out.push("the score is another listing's")
   return out
 }
 
 const SOURCES = readdirSync(join(ROOT, 'docs/partners')).filter((f) => /review/i.test(f))
 
-describe('today there is nothing to quote', () => {
-  test('so nothing is drawn: no band, no score, no line under the Book button', () => {
-    expect([PARTNER_REVIEWS, PARTNER_RATING, PICKUP_QUOTE]).toEqual([[], null, null])
-    expect(draw(ReviewCarousel, { className: 'rv--xfer', action: { label: 'Get your fare', href: '#quote' } })).toBe('')
-    expect(draw(PickupQuote)).toBe('')
+describe('what the transfer pages quote today', () => {
+  test('six reviews from the team\'s Google listing, its 5.0 from 20 reviews, and the line under the Book button', () => {
+    expect(PARTNER_REVIEWS).toHaveLength(6)
+    expect(PARTNER_LISTING).toEqual({ site: 'Google', readOn: '2026-12-20' })
+    expect(PARTNER_RATING).toEqual({ score: '5.0', count: 20, site: 'Google', readOn: '2026-12-20' })
+    expect(SOURCES).toEqual(['jermaine-google-reviews.md'])
+    const source = src('docs/partners/jermaine-google-reviews.md')
+    expect(source).toContain('by the owner\'s word the same day ("it is 5 stars"): 5.0')
+    expect(source).toContain('by the owner\'s word ("it has\n20 reviews\'"): 20 reviews')
+    // The twenty in the paste: each reviewer's line is followed by their standing on the listing ("Local Guide", "N reviews").
+    expect(source.split('\n---\n')[1].match(/\n(?:Local Guide·)?\d+ reviews?(?:·\d+ photos?)?\n/g)).toHaveLength(PARTNER_RATING!.count!)
+    const html = draw(ReviewCarousel, { className: 'rv--xfer', action: { label: 'Get your fare', href: '#quote' } })
+    expect(html.match(/<li class="rv-card"/g)).toHaveLength(6)
+    const said = flat(html.replace(/<[^>]*>/g, ' '))
+    expect(said).toContain('5.0 out of 5 on Google, 20 reviews of the team that drives you')
+    expect(html.match(/<span class="rv-stars" aria-hidden="true">(?:<svg[\s\S]*?<\/svg>){5}<\/span>/g)).toHaveLength(1)
+    for (const card of html.match(/<li class="rv-card"[\s\S]*?<\/li>/g)!) expect(card).not.toMatch(/rv-stars|★|out of 5/)
+    expect(draw(PickupQuote)).toContain('On time and super friendly, to and from airport.')
     const area = src('app/transfers/to/[area]/page.tsx')
     expect(area).toContain('{PICKUP_QUOTE ? (')
-    expect(area).toContain('{PARTNER_RATING ? (')
+    expect(area).toContain('{PARTNER_LISTING && PARTNER_REVIEWS.length ? (')
+    expect(area).toContain('` (${PARTNER_RATING.score} from ${PARTNER_RATING.count} reviews)`')
+  })
+
+  test('the line under the Book button is a run of a review the band shows, under the same name', () => {
+    const shown = PARTNER_REVIEWS.find((r) => r.reviewer === PICKUP_QUOTE!.reviewer)
+    expect(shown?.name).toBe(PICKUP_QUOTE!.name)
+    expect(shown!.quote).toContain(PICKUP_QUOTE!.quote)
   })
 
   test('a tour nobody has rated says so on its card, and carries no score', () => {
@@ -92,6 +120,7 @@ describe('a review may be shown only as it was written', () => {
     On time, kind, and the kids loved the flamingos.`
   const GOOD: Shown = {
     source: SOURCE,
+    listing: { site: 'Listing A', readOn: '2026-12-20' },
     rating: { score: '4.9', count: 212, site: 'Listing A', readOn: '2026-12-20' },
     reviews: [
       { reviewer: 'Andrea Cole Smith', name: 'Andrea C.', quote: "Our driver was at the port before us and knew every step of the Queen's Staircase.", highlight: 'at the port before us' },
@@ -109,24 +138,32 @@ describe('a review may be shown only as it was written', () => {
     expect(one({ name: 'Andrea Cole Smith' })).toEqual(['Andrea Cole Smith shows as Andrea Cole Smith'])
     expect(one({ highlight: 'the best driver in Nassau' })).toEqual(['Andrea Cole Smith: the heavier phrase is not in the quote'])
     expect(faults({ ...GOOD, reviews: [andrea, andrea] })).toEqual(['a reviewer is shown twice'])
-    expect(faults({ ...GOOD, rating: null })).toEqual(['reviews with no score: the band draws nothing'])
+    expect(faults({ ...GOOD, rating: null })).toEqual([])
+    expect(faults({ ...GOOD, listing: null })).toEqual(['reviews with no listing to say they are from: the band draws nothing'])
+    expect(faults({ ...GOOD, rating: { ...GOOD.rating!, site: 'Listing B' } })).toEqual(["the score is another listing's"])
     expect(faults({ ...GOOD, reviews: [] })).toEqual(['a score with no reviews to show'])
     expect(faults({ ...GOOD, rating: { ...GOOD.rating!, count: 300 } })).toEqual(["the score and the count are not the source's"])
     const named = { ...andrea, quote: 'Jermaine was at the port before us.', highlight: undefined }
     expect(faults({ ...GOOD, source: SOURCE.replace(andrea.quote, named.quote), reviews: [named, marcus] })).toEqual(['Andrea Cole Smith: the quote names the operator or another seller'])
+    for (const said of ['The prices were better than just hailing a taxi.', 'We sorted the pickup on WhatsApp.', 'A fantastic tour guide!']) {
+      const r = { ...andrea, quote: said, highlight: undefined }
+      expect(faults({ ...GOOD, source: SOURCE.replace(andrea.quote, said), reviews: [r, marcus] }), said).toEqual(['Andrea Cole Smith: the quote is about price, WhatsApp or a guide'])
+    }
+    const half = { ...andrea, quote: 'was at the port before us and knew every step of the Queen\'s Staircase.', highlight: undefined }
+    expect(one(half)).toEqual(['Andrea Cole Smith: the quote starts in the middle of a sentence'])
   })
 
   test("the site's own lists pass it, against the sources kept in docs/partners", () => {
     const source = SOURCES.map((f) => src(`docs/partners/${f}`)).join('\n')
-    expect(faults({ reviews: PARTNER_REVIEWS, rating: PARTNER_RATING, pickup: PICKUP_QUOTE, source })).toEqual([])
+    expect(faults({ reviews: PARTNER_REVIEWS, listing: PARTNER_LISTING, rating: PARTNER_RATING, pickup: PICKUP_QUOTE, source })).toEqual([])
     if (!PARTNER_REVIEWS.length) expect(SOURCES, 'a source with nothing quoted from it').toEqual([])
   })
 
   describe('and the band that shows them', () => {
     afterEach(() => { vi.doUnmock('@/lib/partner-reviews'); vi.resetModules() })
-    const band = async () => {
+    const band = async (rating: Rating | null = GOOD.rating) => {
       vi.resetModules()
-      vi.doMock('@/lib/partner-reviews', () => ({ PARTNER_REVIEWS: GOOD.reviews, PARTNER_RATING: GOOD.rating, PICKUP_QUOTE: GOOD.pickup }))
+      vi.doMock('@/lib/partner-reviews', () => ({ PARTNER_REVIEWS: GOOD.reviews, PARTNER_LISTING: GOOD.listing, PARTNER_RATING: rating, PICKUP_QUOTE: GOOD.pickup }))
       const { default: Band } = await import('@/components/ReviewCarousel')
       const { default: Line } = await import('@/components/transfers/PickupQuote')
       return { html: draw(Band, { action: { label: 'Get your fare', href: '#quote' } }), line: draw(Line) }
@@ -138,6 +175,18 @@ describe('a review may be shown only as it was written', () => {
       expect(words(html)).toContain('4.9 out of 5 on Listing A, 212 reviews of the team that drives you')
       expect(html.match(/<span class="rv-stars" aria-hidden="true">(?:<svg[\s\S]*?<\/svg>){5}<\/span>/g)).toHaveLength(1)
       for (const card of html.match(/<li class="rv-card"[\s\S]*?<\/li>/g)!) expect(card).not.toMatch(/rv-stars|★|out of 5/)
+    })
+
+    test('with no score, says only whose reviews they are: no number and no stars', async () => {
+      const { html } = await band(null)
+      expect(words(html)).toContain('Reviews on Listing A of the team that drives you, quoted word for word')
+      expect(html).not.toMatch(/rv-score|rv-stars|out of 5/)
+    })
+
+    test('with a score and no count, the score alone, as the listing\'s', async () => {
+      const { html } = await band({ ...GOOD.rating!, count: null })
+      expect(words(html)).toContain('4.9 out of 5 Listing A rating of the team that drives you')
+      expect(words(html)).not.toMatch(/\d+ reviews/)
     })
 
     test('prints each quote whole under a first name and an initial, its own phrase set heavier', async () => {

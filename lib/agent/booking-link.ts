@@ -25,6 +25,7 @@ import { MAX_TRANSFER_PASSENGERS, getDestination, type TransferTripType } from '
 import { earliestBookableExperienceDate, isExperienceDateBookable, MIN_LEAD_TIME_HOURS } from '../booking-window'
 import { experiences, getExperienceBySlug, getSlug } from '../experiences'
 import { isTourPaused, pausedLine, pauseNotice } from '../tour-pause'
+import { pickupRefusal } from '../area-pickups'
 import { flightFitsPickup } from '../ride-times'
 import { CONTACT_EMAIL, SITE_ORIGIN } from '../region'
 import { flightNo, legBookable, legTime, legsFor, MAX_TOUR_GUESTS, tripTypeOf } from '../webmcp-tools'
@@ -232,5 +233,10 @@ function parseTour(params: URLSearchParams, slug: string, now: Date): ParsedHand
     return refuse(`Tours need ${MIN_LEAD_TIME_HOURS} hours' notice, so this date can no longer be booked online. The earliest date is ${earliestBookableExperienceDate(now)}.`, page, 'Pick another date')
   }
   const hotel = pickupText(params.get('hotel'))
+  // The airport or the cruise port, for a tour that does not start there (lib/area-pickups): the ride to the dolphins
+  // starts at a hotel or villa. Refused with the tour's own reason, as checkout and its server refuse it, and the tour's
+  // page offered, where a hotel can be chosen.
+  const notThere = hotel ? pickupRefusal([exp], hotel) : null
+  if (notThere) return refuse(notThere, page, 'Book this tour')
   return { ok: true, handoff: { kind: 'tour', slug: getSlug(exp), guests, date, ...(hotel ? { pickupHotel: hotel } : {}) } }
 }

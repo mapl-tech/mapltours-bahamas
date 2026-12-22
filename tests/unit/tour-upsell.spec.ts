@@ -212,7 +212,7 @@ describe('who is travelling', () => {
     // No tour states an age yet, so a party with a child is offered none of them (a tour
     // with no age line counts as too young for one), and is not written to at all.
     const unread = experiences.filter((e) => e.kind === 'single' && minAgeOf(e.ages) === null).map((e) => e.id)
-    expect(unread).toEqual([201, 202, 203])
+    expect(unread).toEqual([201, 202, 203, 204])
     for (const e of experiences.filter((x) => x.ages)) expect(minAgeOf(e.ages), e.title).not.toBeNull()
     expect(minAgeOf('All ages, jumping 16+')).toBe(0)
     expect(minAgeOf('16+ to drive, 8+ to ride')).toBe(8)
@@ -233,7 +233,7 @@ describe('prices the rate card has not settled are never offered', () => {
     // Every card here is priced for the group up to five or seven, and then a
     // little more a guest: a head never pays more as the party grows, so never
     // a jump, past the limit included.
-    expect(experiences.filter((e) => e.pricing.mode === 'group').map((e) => e.id)).toEqual([201, 202, 203])
+    expect(experiences.filter((e) => e.pricing.mode === 'group').map((e) => e.id)).toEqual([201, 202, 203, 204])
     for (const e of experiences) expect(priceJumps(e.pricing, 12), e.title).toBe(false)
     // A group card whose head price falls as the party grows (made up, and not priced by area).
     expect(priceJumps({ mode: 'group', baseRate: 200, tierMax: 4, extraPerPerson: 40 }, 6)).toBe(false)
@@ -603,7 +603,7 @@ describe('the email', async () => {
     expect(props.picks.map((p) => p.duration)).toEqual(['2 hrs', '4 hrs', '5 hrs'])
     expect(props.picks.map((p) => p.shortest)).toEqual([true, false, false])
     // The same three with the first two equally short (test): neither is marked, for either would mislead.
-    const at = (durations: string[]) => upsellProps({ ...plan, picks: curateForStay(HOTELS.nassau, plan.party, experiences.map((e, i) => ({ ...e, duration: durations[i] }))) }, { unsubscribeUrl: 'https://mapltoursbahamas.com/x', postalAddress: null })
+    const at = (durations: string[]) => upsellProps({ ...plan, picks: curateForStay(HOTELS.nassau, plan.party, experiences.slice(0, durations.length).map((e, i) => ({ ...e, duration: durations[i] }))) }, { unsubscribeUrl: 'https://mapltoursbahamas.com/x', postalAddress: null })
     for (const durations of [['2 hrs', '2 hrs', '5 hrs'], ['4 hrs', '4 hrs', '4 hrs']]) {
       const equal = at(durations)
       expect(equal.picks).toHaveLength(3)

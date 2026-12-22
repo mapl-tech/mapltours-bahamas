@@ -185,7 +185,7 @@ export default function TourUpsell(props: TourUpsellProps) {
             <Section style={{ margin: '16px 0 0' }}>
               {/* Full width by its own inline style, not by the phone media query, so
                   clients that drop <style> still give a card-wide tap target. */}
-              <Button href={p.bookUrl} style={{ display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'center', padding: '15px 24px', background: INK, color: '#FFFFFF', borderRadius: 999, textDecoration: 'none', fontFamily: FONT, fontSize: 16, fontWeight: 700 }}>
+              <Button href={p.bookUrl} style={{ display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'center', padding: '15px 24px', background: mailColors.gold, color: mailColors.goldInk, borderRadius: 999, textDecoration: 'none', fontFamily: FONT, fontSize: 16, fontWeight: 700 }}>
                 {`Book for ${tourDayLabel}`}
               </Button>
             </Section>

@@ -17,7 +17,8 @@ import { TRANSFER_AREAS, type TransferArea } from '@/lib/transfer-areas'
  *  below its own, except on the one road that leaves it going south. */
 const AIRPORT_ABOVE = new Set(['south-ocean'])
 
-/** The open sea's name, in the water north of the island. */
+/** The open sea's name, in the water north of the island. A phone's map leaves it out: the area's tag stood over it
+ *  (app/globals.css .tm-sea). */
 const SEA: LngLat = [-77.47, 25.099]
 
 export default function AreaMap({ area, drive }: { area: TransferArea; drive: string }) {

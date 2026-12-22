@@ -19,14 +19,13 @@
  */
 import { extraGuestWords, INCLUDED_WORDS, MAX_TRANSFER_PASSENGERS } from '../airport-transfers'
 import { TRANSFER_FAQS } from '../airport-transfers-content'
-import { AIRPORTS, HOME_AIRPORT } from '../airports'
 import { MIN_LEAD_TIME_HOURS } from '../booking-window'
 import { experiences, getSlug } from '../experiences'
 import { PAYMENT_METHODS } from '../payment-methods'
 import { CANCELLATION_SUMMARY } from '../refund-pricing'
 import { BRAND, CONTACT_EMAIL, HOME_CITY, SITE_HOST, TIME_LABEL } from '../region'
 import { isTourPaused, pauseNotice, pausedLine } from '../tour-pause'
-import { PICKUP_RULE, resolveDestination } from '../webmcp-tools'
+import { NOT_SOLD_PLACES, NO_AIRPORT_RIDE, PICKUP_RULE, hotelOnlySentences, resolveDestination, toursExtraGuestUsd, toursPickupWords } from '../webmcp-tools'
 import { bookingLink, MAX_TOUR_GUESTS, type Handoff, type Via } from './booking-link'
 import { bookAndPayTransfer, PAY_TOOL_NAME, payToolDefinition, type AgentPayDeps } from './agent-pay'
 import { capturingTools, rideHandoff, toolNamed, validateRide } from './capture'
@@ -95,9 +94,21 @@ const NOT_SOLD: string[] = [
     return `${pausedLine(e.title)}${n ? ` ${n.reason}` : ''}${instead ? ` Offer the ${instead.title} (${getSlug(instead)}) instead.` : ''}`
   }),
   `Another island of The Bahamas (Exuma, Eleuthera or Grand Bahama, for example) or a cay with no road: our drivers work on New Providence and Paradise Island only, so the traveler asks by email at ${CONTACT_EMAIL}.`,
+  ...NOT_SOLD_PLACES.map((p) => p.line),
+  `${NO_AIRPORT_RIDE} The traveler asks by email at ${CONTACT_EMAIL}.`,
   `A ride for ${MAX_TRANSFER_PASSENGERS + 1} or more and a tour for ${MAX_TOUR_GUESTS + 1} or more are quoted by email at ${CONTACT_EMAIL}.`,
   'Shared shuttles and group tours with strangers: every ride and every tour is for one party alone.',
 ]
+
+/**
+ * Where the tours on sale pick up, for get_booking_terms, from each tour's own pickup line (lib/tour-facts
+ * toursPickupPhrase), then each that starts at a hotel or villa only with its catalogue reason: never "every tour picks
+ * up at the airport or the port", which the ride to the dolphins does not.
+ */
+const TOUR_PICKUP = `${toursPickupWords().replace(/^pickup at your\b/, "Pickup and drop-off at the traveler's").replace(/\bof them\b/, 'of the tours')}, plus what get_tour lists as included.${hotelOnlySentences().map((s) => ` ${s}`).join('')}`
+
+/** What each guest past a tour's group adds, from the prices checkout charges, said once while every tour on sale agrees. */
+const TOUR_EXTRA = toursExtraGuestUsd()
 
 /** The rides answer about luggage, as the rides page gives it (lib/airport-transfers-content): what is included, and what the driver charges on the day. */
 const LUGGAGE = TRANSFER_FAQS.find((f) => f.q === 'How much luggage can we bring?')?.a ?? `Ask about luggage at ${CONTACT_EMAIL}.`
@@ -219,9 +230,11 @@ export function buildConnectorTools(ctx: ConnectorContext): ConnectorTool[] {
         flightHome: PICKUP_RULE,
       },
       tours: {
-        pricing: 'Each tour has one price for the group it covers, and each guest after that adds a little; get_tour gives the exact total for a party.',
+        pricing: TOUR_EXTRA
+          ? `Each tour has one price for the group it covers, and each guest after that adds ${TOUR_EXTRA}, up to ${MAX_TOUR_GUESTS} in all; get_tour gives the exact total for a party.`
+          : `Each tour has one price for the group it covers; get_tour gives what each guest after that adds, up to ${MAX_TOUR_GUESTS} in all, and the exact total for a party.`,
         private: "Every tour is private: the traveler's group only, with its own driver and vehicle.",
-        includes: `Pickup and drop-off at a hotel or villa on New Providence or Paradise Island, at ${AIRPORTS[HOME_AIRPORT].short} or at the Nassau Cruise Port, plus what get_tour lists as included. Entry fees and meals are paid on the day.`,
+        includes: `${TOUR_PICKUP} Entry fees and meals are paid on the day.`,
         notice: `${MIN_LEAD_TIME_HOURS} hours' notice, counted from midnight ${TIME_LABEL}`,
         waiver: 'Every tour needs the activity waiver, which the traveler accepts on the checkout page.',
       },

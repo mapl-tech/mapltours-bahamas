@@ -347,18 +347,20 @@ export const maplStyles = {
     letterSpacing: '0.06em',
     color: INK,
   } as React.CSSProperties,
-  /* Primary call-to-action, near-black for the premium read. */
+  /* Primary call-to-action: the site's one action, the logo's gold with dark ink (10.1:1), as on every Book button and
+     the contact signature (the owner, Dec 20 2026: "make sure the emails are branded as well"). The family's emails
+     drew it near-black; never white words on the gold. */
   ctaWrap: {
     margin: '20px 0 4px',
   } as React.CSSProperties,
   cta: {
     display: 'inline-block',
     padding: '14px 30px',
-    background: INK,
-    color: '#FFFFFF',
+    background: mailColors.gold,
+    color: mailColors.goldInk,
     borderRadius: 9999,
     textDecoration: 'none',
-    fontWeight: 600,
+    fontWeight: 700,
     fontSize: 14,
     fontFamily: SYSTEM_SANS(),
     letterSpacing: '-0.005em',

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import BlogIndex from '@/components/BlogIndex'
-import { BLOG_POSTS, toBlogCard } from '@/lib/blog'
+import { BLOG_POSTS, postInstantIso, toBlogCard } from '@/lib/blog'
 import { BRAND, SITE_ORIGIN } from '@/lib/region'
 import { absoluteUrl, pageMetadata } from '@/lib/page-metadata'
 import { BLOG_NAME, BLOG_SUBJECT, BLOG_TITLE, blogDescription } from '@/lib/seo-copy'
@@ -47,8 +47,8 @@ export default function BlogPage() {
       url: `${SITE_URL}/blog/${p.slug}`,
       // Absolute: a crawler reading the JSON-LD alone has no page to resolve a path against.
       image: absoluteUrl(p.image),
-      datePublished: p.publishedAt,
-      ...(p.updatedAt ? { dateModified: p.updatedAt } : {}),
+      datePublished: postInstantIso(p.publishedAt),
+      ...(p.updatedAt ? { dateModified: postInstantIso(p.updatedAt) } : {}),
       articleSection: p.category,
       author: { '@type': 'Organization', '@id': ORGANIZATION_ID, name: BRAND },
     })),

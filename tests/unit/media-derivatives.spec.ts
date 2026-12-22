@@ -61,8 +61,8 @@ describe('phone video derivatives', () => {
   test('every tour has one clip of its own, and the home hero is a film', () => {
     // One continuous take of real footage each, in its owner's shorts folder (lib/partner-media.json `shortOf`), shared
     // with no other tour; the hero is a montage of Nassau (tests/unit/hero-film.spec.ts).
-    expect(experiences).toHaveLength(3)
-    expect(tourClips()).toHaveLength(3)
+    expect(experiences).toHaveLength(4)
+    expect(tourClips()).toHaveLength(4)
     expect(tourClips().every((v) => /^\/media\/partners\/[a-z0-9-]+\/shorts\/[a-z0-9-]+\.mp4$/.test(v))).toBe(true)
     expect([HERO_VIDEO_PHONE, HERO_VIDEO_PHONE_HEVC, HERO_VIDEO_540, HERO_VIDEO_720, HERO_VIDEO_1080, HERO_POSTER_PHONE].every((f) => typeof f === 'string')).toBe(true)
   })

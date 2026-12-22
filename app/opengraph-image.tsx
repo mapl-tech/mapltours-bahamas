@@ -1,5 +1,5 @@
 import { homeCard, OG_HEIGHT, OG_WIDTH } from '@/lib/og/card-data'
-import { renderCard } from '@/lib/og/render'
+import { cardContentType, renderCardDetailed } from '@/lib/og/render'
 
 /**
  * The site's share card by file convention, at /opengraph-image: the same card as /og/home (lib/og/card-data
@@ -14,9 +14,10 @@ import { renderCard } from '@/lib/og/render'
 export const runtime = 'nodejs'
 export const alt = homeCard().alt
 export const size = { width: OG_WIDTH, height: OG_HEIGHT }
-export const contentType = 'image/png'
+// A JPEG: the home card carries a photo (lib/og/render cardFormat).
+export const contentType = cardContentType(homeCard())
 
 export default async function Image(): Promise<Response> {
-  const png = await renderCard(homeCard())
-  return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png' } })
+  const { image, type } = await renderCardDetailed(homeCard())
+  return new Response(new Uint8Array(image), { headers: { 'Content-Type': type } })
 }

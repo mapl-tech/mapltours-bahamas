@@ -18,9 +18,12 @@ describe('llms.txt: paying in a browser for a traveler who approved it', () => {
 
   beforeAll(async () => {
     const body = await GET().text()
-    // The section written for assistants.
-    expect(body).toContain('\n## How to book\n')
-    section = body.slice(body.indexOf('## How to book'))
+    // The part written for assistants: a bold label in the file's free text, which runs to the first H2 (llmstxt.org
+    // keeps H2 sections for lists of links).
+    expect(body).toContain('\n**How to book**\n')
+    const at = body.indexOf('**How to book**')
+    section = body.slice(at, body.indexOf('\n## ', at))
+    expect(section.length).toBeGreaterThan(100)
   })
 
   test('the paragraph is there, in plain words, and names the two checkout pages', () => {

@@ -16,6 +16,10 @@ const st = vi.hoisted(() => ({
   admin: true,
   cards: [] as Row[],
   emails: { recipient: 'sent', purchaser: 'skipped' } as { recipient: string; purchaser: string },
+  /** Each time the card's email was asked for: the card, and whether as a copy of its own. */
+  asked: [] as { id: string; again?: string }[],
+  /** The database takes no writes to the cards, or answers no questions about them. */
+  down: null as null | 'write' | 'read',
 }))
 
 /** A small stand-in for supabase-js covering exactly the chains the route uses. */
@@ -33,6 +37,8 @@ function table(name: string) {
     }
     return out.slice(0, limit)
   }
+  const broken = () => name === 'gift_cards' && st.down === (patch ? 'write' : 'read')
+  const DOWN = { data: null, error: { message: 'canceling statement due to statement timeout' } }
   const q: Record<string, unknown> = {
     select: () => q,
     eq: (c: string, v: unknown) => { preds.push((r) => r[c] === v); return q },
@@ -50,12 +56,13 @@ function table(name: string) {
     update: (p: Row) => { patch = p; return q },
     maybeSingle: async () => {
       if (name === 'admins') return { data: st.admin && st.user ? { user_id: st.user.id } : null, error: null }
+      if (broken()) return DOWN
       const hit = matching()[0]
       if (!hit) return { data: null, error: null }
       if (patch) { Object.assign(hit, patch); return { data: { id: hit.id }, error: null } }
       return { data: hit, error: null }
     },
-    then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: matching(), error: null }).then(ok),
+    then: (ok: (v: unknown) => unknown) => Promise.resolve(broken() ? DOWN : { data: matching(), error: null }).then(ok),
   }
   return q
 }
@@ -64,7 +71,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({ auth: { getUser: async () => ({ data: { user: st.user } }) } }),
 }))
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: (t: string) => table(t) }) }))
-vi.mock('@/lib/email/gift-card', () => ({ sendGiftCardEmails: async () => st.emails }))
+vi.mock('@/lib/email/gift-card', () => ({ sendGiftCardEmails: async (id: string, o: { again?: string } = {}) => { st.asked.push({ id, ...o }); return st.emails } }))
 
 import { GET, POST } from '@/app/api/admin/gift-cards/route'
 
@@ -84,6 +91,60 @@ beforeEach(() => {
   st.admin = true
   st.cards = []
   st.emails = { recipient: 'sent', purchaser: 'skipped' }
+  st.asked = []
+  st.down = null
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+/**
+ * The desk said "MAPL-… was already void" of a card nobody had voided, still good for its whole balance, and "address
+ * changed, and sent there" of a code that had gone to the old address again: a write the database did not take was not
+ * looked at (Dec 21 2026). What did not happen is said not to have.
+ */
+describe('a database that does not answer', () => {
+  test.each([
+    ['void', {}, /may still be good/],
+    ['reactivate', {}, /could not be reactivated/],
+    ['correct_email', { email: 'right@example.com' }, /was not saved, so nothing was sent/],
+  ] as const)('%s: the desk is told it did not happen, and no email goes', async (action, more, words) => {
+    st.cards = [card('a', action === 'reactivate' ? { status: 'void' } : {})]
+    const before = { ...st.cards[0] }
+    st.down = 'write'
+    const res = await post({ id: 'a', action, ...more })
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toMatch(words)
+    expect(st.cards[0]).toEqual(before)
+    expect(st.asked).toEqual([])
+    st.down = null
+    expect(await (await post({ id: 'a', action, ...more })).json()).toMatchObject({ ok: true })
+  })
+
+  test('a card it cannot read is not "no such card", and a search it cannot make is not "nothing matched"', async () => {
+    st.cards = [card('a')]
+    st.down = 'read'
+    const act = await post({ id: 'a', action: 'void' })
+    expect([act.status, (await act.json()).error]).toEqual([500, expect.stringMatching(/nothing was changed/)])
+    expect(st.cards[0].status).toBe('active')
+    for (const q of ['friend@example.com', 'MAPL-ACDE-FHJK']) {
+      const res = await get(`?q=${q}`)
+      expect([res.status, (await res.json()).cards]).toEqual([500, undefined])
+    }
+  })
+})
+
+test('Re-send, and a new address, ask for a copy of its own: under the first one\'s name the mail service sends nothing', async () => {
+  st.cards = [card('a')]
+  await post({ id: 'a', action: 'resend' })
+  await post({ id: 'a', action: 'correct_email', email: 'right@example.com' })
+  expect(st.asked).toEqual([{ id: 'a', again: expect.stringMatching(/^\d{4}-/) }, { id: 'a', again: expect.stringMatching(/^\d{4}-/) }])
+  // Pressed again in the same two minutes, because no answer came, it is the same copy; later it is another.
+  vi.useFakeTimers({ now: Date.UTC(2027, 0, 12, 18, 0, 5), toFake: ['Date'] })
+  st.asked = []
+  for (const at of [5, 119, 121]) { vi.setSystemTime(Date.UTC(2027, 0, 12, 18, 0, at)); await post({ id: 'a', action: 'resend' }) }
+  vi.useRealTimers()
+  expect(st.asked.map((a) => a.again)).toEqual(['2027-01-12T18:00:00.000Z', '2027-01-12T18:00:00.000Z', '2027-01-12T18:02:00.000Z'])
+  // Undelivered until it reaches the new address: the job that finishes things looks for exactly that.
+  expect(st.cards[0]).toMatchObject({ recipient_email: 'right@example.com', delivered_at: null })
 })
 
 describe('who may use it', () => {

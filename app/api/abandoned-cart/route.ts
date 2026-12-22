@@ -317,7 +317,8 @@ async function handle(request: NextRequest) {
       .from('bookings')
       .select('email')
       .gte('recovery_email_sent_at', since)
-      .limit(2000)
+      .order('recovery_email_sent_at', { ascending: false })
+      .limit(1000)
     if (recentErr) console.error('[abandoned-cart] recent recovery query failed', recentErr.message)
     for (const r of (recent ?? []) as Row[]) if (r.email) nudged.add(mailboxKey(String(r.email)))
   }
@@ -345,7 +346,11 @@ async function handle(request: NextRequest) {
       .select('email, booking_type, paid_at, cart_hash')
       .eq('status', 'paid')
       .gte('paid_at', since)
-      .limit(2000)
+      // Newest first: Supabase answers with 1,000 rows at most, whatever is
+      // asked for, and in no order of its own. Past 1,000 payments the guest
+      // who had just paid could be the one left out, and was reminded.
+      .order('paid_at', { ascending: false })
+      .limit(1000)
     if (paidErr) console.error('[abandoned-cart] recent paid query failed', paidErr.message)
     for (const r of (paidRows ?? []) as Row[]) {
       if (orderOf(r)) paidOrders.add(orderOf(r))
@@ -488,7 +493,8 @@ async function handle(request: NextRequest) {
         .from('bookings')
         .select('email, booking_type, created_at')
         .gte('created_at', since)
-        .limit(2000)
+        .order('created_at', { ascending: false })
+        .limit(1000)
       if (cartsErr) console.error('[abandoned-cart] recent carts query failed', cartsErr.message)
       for (const r of (recentCarts ?? []) as Row[]) {
         const at = Date.parse(String(r.created_at ?? ''))

@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { issuedBookingId, supersedeBookingIdFor, orderKey, readCheckoutAnswer, withDepartureFlight, type CheckoutIntentResult } from '@/lib/checkout-form'
-import { createIntentSession, payableIntent, STALE_INTENT_MESSAGE, type PostOutcome, type IntentRead } from '@/components/checkout/one-page/intent-session'
+import { createIntentSession, payableIntent, REUSE_MS, STALE_INTENT_MESSAGE, type PostOutcome, type IntentRead } from '@/components/checkout/one-page/intent-session'
+import { unheardOrders, type Unheard } from '@/lib/unsettled-payment'
 import { priceTourCart } from '@/lib/checkout-pricing'
 // vi.mock calls are hoisted above this import, so the handler loads over the fakes below.
 import { POST } from '@/app/api/checkout/route'
@@ -59,13 +60,136 @@ const refused = (id: string | null): PostOutcome<R> => ({ result: { ok: false },
 
 function recorder(respond: (body: Record<string, unknown>, n: number) => PostOutcome<R> | Promise<PostOutcome<R>>) {
   const bodies: Record<string, unknown>[] = []
-  const post = async (body: Record<string, unknown>) => { bodies.push(body); return respond(body, bodies.length) }
-  return { bodies, post }
+  /** Each request's own name, and those it says it never heard about: beside the order, never part of it. */
+  const names: string[] = []
+  const unheard: unknown[] = []
+  const post = async (body: Record<string, unknown>) => {
+    const { attempt, unheard: before, ...order } = body
+    names.push(String(attempt))
+    unheard.push(before)
+    bodies.push(order)
+    return respond(body, bodies.length)
+  }
+  return { bodies, names, unheard, post }
 }
 
 // Opaque orders for the session: tour 201 (the Nassau Sightseeing Tour) for five, then a sixth seat and the welcome code.
 const quiet = { amount: 180, items: [{ id: 201, travelers: 5, date: '2026-10-08' }], customer: { email: 'guest@example.com' }, applyReward: true }
 const edited = { ...quiet, items: [{ id: 201, travelers: 6, date: '2026-10-08' }], couponCode: WELCOME_CODE }
+
+/**
+ * An answer can be lost, and the page then knows no booking to name. The order may be paid for, by the gift card that was
+ * on it, or be holding that card and the reward the next one needs. It asked first what had become of it, and sold the
+ * trip again when the question failed, after ten minutes, or after a reload (found by an independent review, Dec 21
+ * 2026). So every request has a name, and the unanswered ones are named on the next (lib/already-paid unheardBookings).
+ */
+describe('a request that had no good answer', () => {
+  const gifted = { ...quiet, giftCode: 'MAPL-ACDE-FHJK' }
+  const changed = { ...edited, giftCode: 'MAPL-ACDE-FHJK' }
+  const lost: PostOutcome<R> = { result: { ok: false }, bookingId: null, reusable: false, lost: true }
+  const paid = (id: string): PostOutcome<R> => ({ result: { ok: true, id }, bookingId: id, reusable: false, settled: true })
+  /** A page whose names are "n1", "n2", ... */
+  const page = (kept: Unheard[] = []) => {
+    let n = 0
+    const at = { clock: Date.UTC(2026, 11, 21, 15, 0), kept }
+    const store = { read: () => at.kept, write: (list: Unheard[]) => { at.kept = list } }
+    return { s: createIntentSession<R>(null, { now: () => at.clock, unheard: store, name: () => `n${++n}` }), at }
+  }
+
+  it('is named on the next one, whatever the next one is, until one is answered with a payment or a page to go to', async () => {
+    const { s } = page()
+    const answers = [lost, lost, refused(null), ok(ID_B), ok(ID_C)]
+    const { names, unheard, post } = recorder((_b, n) => answers[n - 1])
+    await s.send(gifted, post) // no answer
+    await s.send(gifted, post) // the same again: no answer
+    await s.send(changed, post) // another order: refused, which is an answer and may still have left something behind
+    await s.send({ ...changed, amount: 200 }, post) // a payment to confirm: everything before it is dealt with
+    await s.send(edited, post)
+    expect(names).toEqual(['n1', 'n2', 'n3', 'n4', 'n5'])
+    expect(unheard).toEqual([undefined, ['n1'], ['n1', 'n2'], ['n1', 'n2', 'n3'], undefined])
+  })
+
+  it('paid for all along: its confirmation is the answer, and it is named no more', async () => {
+    const { s, at } = page()
+    const { unheard, post } = recorder((_b, n) => (n === 1 ? lost : paid(ID_A)))
+    await s.send(gifted, post)
+    expect(await s.send(changed, post)).toEqual({ ok: true, id: ID_A })
+    expect([unheard[1], at.kept]).toEqual([['n1'], []])
+  })
+
+  it('is remembered before it goes, so the tab\'s next page load names it', async () => {
+    const { s, at } = page()
+    let release!: (o: PostOutcome<R>) => void
+    const wire = recorder(() => new Promise<PostOutcome<R>>((r) => { release = r }))
+    void s.send(gifted, wire.post)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(at.kept).toEqual([{ id: 'n1', at: at.clock }]) // the page is closed here
+    const next = page(at.kept)
+    const { unheard, post } = recorder(() => ok(ID_B))
+    await next.s.send(changed, post)
+    expect(unheard).toEqual([['n1']])
+    expect(next.at.kept).toEqual([])
+    release(lost)
+  })
+
+  it('names them with real UUIDs, each its own, where the page is old or not secure too', async () => {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    const seen: string[] = []
+    for (const crypto of [globalThis.crypto, { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) }]) {
+      vi.stubGlobal('crypto', crypto)
+      const { names, post } = recorder(() => lost)
+      const s = createIntentSession<R>()
+      await s.send(quiet, post)
+      await s.send(edited, post)
+      seen.push(...names)
+    }
+    vi.unstubAllGlobals()
+    for (const n of seen) expect(n).toMatch(uuid)
+    expect(new Set(seen).size).toBe(4)
+  })
+
+  describe('kept in the tab', () => {
+    const NOW = Date.UTC(2026, 11, 21, 15, 0)
+    const KEY = 'mapl-unheard:tour'
+    let kept: Map<string, string>
+    beforeEach(() => {
+      kept = new Map()
+      vi.stubGlobal('window', { sessionStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v) }, removeItem: (k: string) => { kept.delete(k) } } })
+    })
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('names and times: never the order, the guest or the gift card\'s code', () => {
+      const store = unheardOrders('tour', () => NOW)
+      store.write([{ id: ID_A, at: NOW }])
+      expect(store.read()).toEqual([{ id: ID_A, at: NOW }])
+      // Written by anything else, only those two are read back.
+      kept.set(KEY, JSON.stringify([{ id: ID_A, at: NOW, giftCode: 'MAPL-ACDE-FHJK' }]))
+      expect(store.read()).toEqual([{ id: ID_A, at: NOW }])
+      expect(unheardOrders('transfer', () => NOW).read()).toEqual([])
+      store.write([])
+      expect(kept.size).toBe(0)
+    })
+
+    it('a day at most, fifty at most, and nothing that is not one', () => {
+      const day = 24 * 3_600_000
+      const many = Array.from({ length: 60 }, (_, i) => ({ id: ID_A.replace(/^../, String(10 + i)), at: NOW }))
+      unheardOrders('tour').write(many)
+      expect(unheardOrders('tour', () => NOW).read()).toEqual(many.slice(-50))
+      expect(unheardOrders('tour', () => NOW + day + 1).read()).toEqual([])
+      for (const junk of ['', '{', 'null', '{}', '[1, null, "x"]', JSON.stringify([{ id: 'x', at: NOW }, { id: ID_A }, { id: ID_A, at: NOW + 1 }])]) {
+        kept.set(KEY, junk)
+        expect(unheardOrders('tour', () => NOW).read(), junk).toEqual([])
+      }
+    })
+
+    it('where storage is refused, or there is no browser, nothing is kept and nothing throws', () => {
+      vi.stubGlobal('window', { get sessionStorage(): never { throw new Error('SecurityError') } })
+      const store = unheardOrders('tour')
+      expect(() => store.write([{ id: ID_A, at: NOW }])).not.toThrow()
+      expect(store.read()).toEqual([])
+    })
+  })
+})
 
 describe('intent session', () => {
   it('an order changed after the quiet save names the saved booking; the same order is never sent twice', async () => {
@@ -156,6 +280,37 @@ describe('intent session', () => {
     expect(bodies[2]).toEqual({ ...quiet, supersedeBookingId: ID_A })
   })
 
+  it('a page left open asks the server again: the same order, naming its own booking (Dec 21 2026)', async () => {
+    // The quiet save made this ride's intent while it could still be booked. Paid from the same page the next morning, it
+    // was charged for a ride inside the 12 hours, because the server that refuses those was never asked.
+    let clock = Date.UTC(2026, 11, 21, 15, 0)
+    const s = createIntentSession<R>(null, { now: () => clock })
+    const answers = [ok(ID_A), refused(null), ok(ID_A)]
+    const { bodies, post } = recorder((_b, n) => answers[n - 1])
+    await s.send(quiet, post)
+    clock += REUSE_MS
+    expect(await s.send(quiet, post)).toEqual({ ok: true, id: ID_A })
+    expect(bodies).toHaveLength(1) // ten minutes: still this page's own answer
+    clock += 1
+    expect(await s.send(quiet, post)).toEqual({ ok: false }) // and past it, the server's: too late
+    expect(bodies[1]).toEqual({ ...quiet, supersedeBookingId: ID_A })
+    // A refusal is not kept, and a new yes starts a new ten minutes.
+    expect(await s.send(quiet, post)).toEqual({ ok: true, id: ID_A })
+    clock += REUSE_MS
+    await s.send(quiet, post)
+    expect(bodies).toHaveLength(3)
+  })
+
+  it('nor does a phone whose clock is put back reuse one for ever', async () => {
+    let clock = Date.UTC(2026, 11, 21, 15, 0)
+    const s = createIntentSession<R>(null, { now: () => clock })
+    const { bodies, post } = recorder(() => ok(ID_A))
+    await s.send(quiet, post)
+    clock -= 24 * 3_600_000
+    await s.send(quiet, post)
+    expect(bodies).toHaveLength(2)
+  })
+
   it('a malformed booking id is never sent back, and a thrown POST does not wedge the next one', async () => {
     const s = createIntentSession<R>()
     let n = 0
@@ -166,12 +321,15 @@ describe('intent session', () => {
       return ok(ID_B)
     }
     const seen: Record<string, unknown>[] = []
-    const spy = async (b: Record<string, unknown>) => { seen.push(b); return post() }
+    const names: unknown[] = []
+    const spy = async ({ attempt, unheard, ...b }: Record<string, unknown>) => { names.push([attempt, unheard]); seen.push(b); return post() }
     await s.send(quiet, spy)
     await expect(s.send(edited, spy)).rejects.toThrow('boom')
     await s.send({ ...edited, applyReward: false }, spy)
     expect(seen.map((b) => b.supersedeBookingId)).toEqual([undefined, undefined, undefined])
     expect(orderKey(seen[2])).toBe(orderKey({ ...edited, applyReward: false }))
+    // The one that blew up had no answer, so the next names it.
+    expect((names[2] as unknown[])[1]).toEqual([(names[1] as unknown[])[0]])
   })
 })
 
@@ -333,7 +491,8 @@ describe('payableIntent', () => {
   it('with the session: the cached intent a fresh tab canceled is replaced, not confirmed again', async () => {
     const s = createIntentSession<CheckoutIntentResult>()
     const bodies: Record<string, unknown>[] = []
-    const post = async (b: Record<string, unknown>): Promise<PostOutcome<CheckoutIntentResult>> => {
+    const post = async ({ attempt, ...b }: Record<string, unknown>): Promise<PostOutcome<CheckoutIntentResult>> => {
+      expect(attempt).toEqual(expect.any(String))
       bodies.push(b)
       const n = bodies.length
       return { result: intent(n === 1 ? 'a' : 'b', n === 1 ? ID_A : ID_B), bookingId: n === 1 ? ID_A : ID_B, reusable: true }
@@ -438,6 +597,7 @@ function builder(table: string) {
   let cols = ''
   let lim = Infinity
   const run = () => {
+    if (many) { for (const r of many) if (!rows.some((x) => x.id === r.id)) rows.push({ ...r }); return { data: null, error: null } }
     if (op === 'insert') {
       const r: Row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...payload }
       if (table === 'bookings' && r.status === 'pending' && rows.some((x) => x.status === 'pending' && x.cart_hash === r.cart_hash && x.booking_type === r.booking_type)) {
@@ -454,12 +614,14 @@ function builder(table: string) {
       : hit
     return { data: withEmbed, error: null }
   }
+  let many: Row[] | null = null
   const b: Record<string, unknown> = {}
   const ch = (fn: (...a: never[]) => void) => (...a: never[]) => { fn(...a); return b }
   Object.assign(b, {
     select: ch((c: never) => { if (op === 'select') cols = String(c ?? '') }),
     insert: ch((r: never) => { op = 'insert'; payload = r }),
     update: ch((r: never) => { op = 'update'; payload = r }),
+    upsert: ch((r: Row[]) => { many = r }),
     delete: ch(() => { op = 'delete' }),
     eq: ch((c: never, v: never) => preds.push((r) => String(r[c]) === String(v))),
     neq: ch((c: never, v: never) => preds.push((r) => String(r[c]) !== String(v))),

@@ -20,6 +20,9 @@ const CouponPopup = dynamic(() => import('./CouponPopup'), { ssr: false })
 // "Where are you staying?" (lib/stay-area) opens only when a guest adds a
 // tour priced by area without having said; it need not be in the first paint.
 const AreaSheet = dynamic(() => import('./AreaSheet'), { ssr: false })
+// "Staying elsewhere?" (lib/stay-area useElsewhereAsk): where a tour's price already covers pickup, and a price by email
+// from anywhere else. Opened by a tap; one that lands before it has loaded opens it as it arrives.
+const ElsewhereSheet = dynamic(() => import('./ElsewhereSheet'), { ssr: false })
 import { AuthProvider } from '@/lib/supabase/auth-context'
 import { SavedProvider } from '@/lib/supabase/saved'
 import { useCartStore } from '@/lib/cart'
@@ -121,6 +124,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
         {!hideNav && <ItineraryPanel open={drawerOpen} onClose={() => setDrawerOpen(false)} />}
         {!hideTools && <TripNotice />}
         {!hideTools && <AreaSheet />}
+        {!hideTools && <ElsewhereSheet />}
         <style jsx>{`
           .skip-link {
             position: absolute;

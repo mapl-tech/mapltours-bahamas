@@ -3,8 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
 import { CATEGORY_COLORS, experiences } from '../../lib/experiences'
-import { factsOpenerLabel } from '../../lib/tour-facts'
-import { stayingLine } from '../../lib/stay-area'
+import { factsOpenerLabel, pickupPhrase } from '../../lib/tour-facts'
+import { PICKUP_COVERED, stayingLine } from '../../lib/stay-area'
 import { TOUR_ZONES } from '../../lib/tour-zones'
 import { INCLUDED_WORDS } from '../../lib/airport-transfers'
 import { COUNTRY } from '../../lib/region'
@@ -92,6 +92,10 @@ const VARIABLES: [file: RegExp, expression: RegExp, strings: () => string[]][] =
   // All three units lib/experiences priceUnitLabel can give: the rates desk changes how a tour is priced with no code.
   [/./, /^priceUnitLabel\([\w.[\]]+\.pricing\)$/, () => ['up to {n} people', 'per person', 'for 1 person']],
   [/StayLine/, /^stayingLine\(zone\)$/, () => TOUR_ZONES.map(stayingLine)],
+  // Where a tour picks up, in the area sheet's line: "hotel or cruise port pickup", or "hotel or villa pickup" for the ride to the dolphins.
+  [/AreaSheet/, /^pickupPhrase\(exp\)$/, () => experiences.map(pickupPhrase)],
+  // Where a tour's price already covers pickup, in the "Staying elsewhere?" sheet.
+  [/ElsewhereSheet/, /^line$/, () => Object.values(PICKUP_COVERED).flat()],
   [/ExperienceDetail/, /^f$/, () => experiences.flatMap((e) => (e.included ?? []).slice(0, 2).map(clipFact))],
   [/ExploreView/, /^`\$\{COUNTRY\}, beyond the resort`$/, () => [`${COUNTRY}, beyond the resort`]],
   [/./, /^INCLUDED_WORDS$/, () => [INCLUDED_WORDS]],
@@ -175,16 +179,16 @@ describe('every language says what the site says, and nothing else', () => {
 describe('the translations themselves', () => {
   /** Words that are the same in the two languages; anything else left as the English is an untranslated string. */
   const SAME: Record<string, string[]> = {
-    es: ['Clips', 'Tour', 'Tours', 'Blog', 'Subtotal', 'Total', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase"],
-    fr: ['Clips', 'Nature', 'Culture', 'Blog', 'Total', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase"],
-    de: ['Clips', 'Tour', 'Transfers', 'Blog', 'Flamingos', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase"],
-    pt: ['Blog', 'Subtotal', 'Total', 'Flamingos', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase"],
-    ja: ['Fort Charlotte', 'Fish Fry'],
-    zh: ['Fort Charlotte', 'Fish Fry'],
-    ko: ['Fort Charlotte', 'Fish Fry'],
+    es: ['Clips', 'Tour', 'Tours', '{n} tours', '1 tour', 'Blog', 'Subtotal', 'Total', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase", 'Blue Lagoon Island', 'Dolphin Cay'],
+    fr: ['Clips', 'Nature', 'Culture', 'Blog', 'Total', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase", 'Blue Lagoon Island', 'Dolphin Cay'],
+    de: ['Clips', 'Tour', 'Transfers', 'Blog', 'Flamingos', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase", 'Blue Lagoon Island', 'Dolphin Cay'],
+    pt: ['Blog', 'Subtotal', 'Total', 'Flamingos', 'Fort Charlotte', 'Fish Fry', "Queen's Staircase", 'Blue Lagoon Island', 'Dolphin Cay'],
+    ja: ['Fort Charlotte', 'Fish Fry', 'Blue Lagoon Island', 'Dolphin Cay'],
+    zh: ['Fort Charlotte', 'Fish Fry', 'Blue Lagoon Island', 'Dolphin Cay'],
+    ko: ['Fort Charlotte', 'Fish Fry', 'Blue Lagoon Island', 'Dolphin Cay'],
   }
   const COUNTRY_IN: Record<string, RegExp> = { es: /\blas Bahamas\b/i, fr: /\bles Bahamas\b/i, de: /\bdie Bahamas\b/i, pt: /\bas Bahamas\b/i, ja: /バハマ/, zh: /巴哈马/, ko: /바하마/ }
-  const SIGNS = ['Nassau', 'Paradise Island', 'Cable Beach', 'Arawak Cay', 'Ardastra Gardens', 'Fort Charlotte', 'Parliament Square', 'Fish Fry', "Queen's Staircase"]
+  const SIGNS = ['Nassau', 'Paradise Island', 'Cable Beach', 'Arawak Cay', 'Ardastra Gardens', 'Fort Charlotte', 'Parliament Square', 'Fish Fry', "Queen's Staircase", 'Blue Lagoon Island', 'Dolphin Cay', 'Dolphin Encounters', 'Atlantis']
 
   for (const l of LANGS) test(`${l}: no English left, the names as they stand on the signs, the country in its own words`, () => {
     for (const [k, v] of DICTIONARY[l]) {
@@ -209,8 +213,8 @@ describe('the translations themselves', () => {
   })
 
   test('a driver shows guests around: no separate guide, and nothing promised that nobody has confirmed', () => {
-    const CLAIMS = /gu[ií]a(?!s$)|\bguides?\b|Reiseführer|ガイド(?!記事)|导游|向导|가이드(?! 전체)|wi-?fi|aire acondicionado|climatis|klimatisiert|ar-condicionado|エアコン|冷房|空调|에어컨/i
-    for (const l of LANGS) for (const [k, v] of DICTIONARY[l]) if (k !== 'All guides') expect(v, `${l}: ${k}`).not.toMatch(CLAIMS)
+    const CLAIMS = /gu[ií]as?|\bguides?\b|Reiseführer|ガイド|导游|向导|가이드|wi-?fi|aire acondicionado|climatis|klimatisiert|ar-condicionado|エアコン|冷房|空调|에어컨/i
+    for (const l of LANGS) for (const [k, v] of DICTIONARY[l]) expect(v, `${l}: ${k}`).not.toMatch(CLAIMS)
   })
 
   test('nothing of a sister site is left in the file, its comments included', () => {

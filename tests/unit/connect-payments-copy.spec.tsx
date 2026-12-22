@@ -103,7 +103,8 @@ describe('/connect works its example from the rate card', () => {
     const { extraGuestWords } = await import('../../lib/airport-transfers')
     for (const on of [false, true]) {
       const page = connect(on)
-      expect(page).toContain(`The fare covers 1 or 2 guests, and each extra guest, up to 7 in all, adds ${extraGuestWords('one_way')} each way.`)
+      // Each trip's own figure: a round trip adds two rides' worth, not the one-way range "each way".
+      expect(page).toContain(`The fare covers 1 or 2 guests, and each extra guest, up to 7 in all, adds ${extraGuestWords('one_way')} one way or ${extraGuestWords('round_trip')} to a round trip.`)
       expect(page).not.toMatch(/priced per person|party price|\bsav(?:e|es|ing)\b|% off/)
       expect(page).toContain(`pay there, ${PAYMENT_METHODS}`)
       expect(page).toContain('mapltoursbahamas.com/llms-full.txt')

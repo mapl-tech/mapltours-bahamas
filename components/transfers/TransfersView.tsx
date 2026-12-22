@@ -688,7 +688,7 @@ export default function TransfersView({ initialDestinationId, hotelDirectory = f
               </button>
               <div className="xfer-hero-rating">
                 <span className="xfer-hero-rating-text">
-                  Each extra guest adds {extraGuestWords('one_way')}. Up to {MAX_TRANSFER_PASSENGERS} in one vehicle
+                  Each extra guest adds {extraGuestWords('one_way')} one way. Up to {MAX_TRANSFER_PASSENGERS} in one vehicle
                 </span>
               </div>
             </div>
@@ -948,7 +948,7 @@ export default function TransfersView({ initialDestinationId, hotelDirectory = f
                 <span className="xfer-pax-note">
                   {passengers > INCLUDED_PASSENGERS
                     ? `Your price covers all ${passengers} of you.`
-                    : `The fare covers ${INCLUDED_WORDS}. Each extra guest adds ${extraGuestWords(tripType)}.`}{' '}
+                    : `The fare covers ${INCLUDED_WORDS}. Each extra guest adds ${extraGuestWords(tripType)} ${tripType === 'round_trip' ? 'to a round trip' : 'one way'}.`}{' '}
                   <Link href="/contact" style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>
                     Groups of 8+ get a custom quote
                   </Link>
@@ -1014,7 +1014,7 @@ export default function TransfersView({ initialDestinationId, hotelDirectory = f
             <button
               ref={bookRef}
               type="button"
-              className="btn-primary"
+              className={quote ? 'btn-primary' : 'btn-primary is-off'}
               onClick={handleBook}
               disabled={!quote}
               style={{
@@ -1024,7 +1024,6 @@ export default function TransfersView({ initialDestinationId, hotelDirectory = f
                 fontSize: 14,
                 fontWeight: 600,
                 letterSpacing: '0.02em',
-                opacity: quote ? 1 : 0.4,
                 cursor: quote ? 'pointer' : 'not-allowed',
               }}
             >
@@ -1481,7 +1480,7 @@ export default function TransfersView({ initialDestinationId, hotelDirectory = f
         }
         .xfer-route-swap:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); background: var(--bg-warm); }
         .xfer-route-swap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-        .xfer-route-swap:disabled { opacity: 0.45; cursor: not-allowed; }
+        .xfer-route-swap:disabled { opacity: 0.8; cursor: not-allowed; }
         .xfer-route-swap-h { display: none; }
         .xfer-route-swap-v { display: block; }
         .xfer-route-note {
@@ -2441,8 +2440,8 @@ function LiveActivityLine() {
       .then((a) => {
         if (!alive || !a) return
         const ago = (min: number) =>
-          min < 60 ? `${min} minutes ago`
-          : min < 36 * 60 ? `${Math.round(min / 60)} hours ago`
+          min < 60 ? (min === 1 ? '1 minute ago' : `${min} minutes ago`)
+          : min < 36 * 60 ? (Math.round(min / 60) === 1 ? '1 hour ago' : `${Math.round(min / 60)} hours ago`)
           : `${Math.round(min / 1440)} days ago`
         if (a.count24h >= 2 && a.lastAgoMin != null) {
           setLine(`${a.count24h} transfers booked in the last 24 hours · last one ${ago(a.lastAgoMin)}`)

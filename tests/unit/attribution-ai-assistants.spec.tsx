@@ -433,9 +433,10 @@ describe('llms.txt asks agents to tag their links', () => {
     expect(para).toContain('https://mapltoursbahamas.com/transfers?utm_source=muse')
     expect(para).toContain('It changes no price, and checkout pages do not read it.')
     expect(para).not.toMatch(/[—–]/)
-    // It sits in the section written for AI agents, how to book.
-    expect(body.indexOf('## How to book')).toBeGreaterThan(-1)
-    expect(body.indexOf(para)).toBeGreaterThan(body.indexOf('## How to book'))
+    // It sits in the part written for AI agents, how to book: a bold label before the link lists since Dec 20 2026
+    // (the llms.txt convention keeps H2 sections for lists of links).
+    expect(body.indexOf('**How to book**')).toBeGreaterThan(-1)
+    expect(body.indexOf(para)).toBeGreaterThan(body.indexOf('**How to book**'))
   })
 
   test('the example links land where capture runs: not a checkout page', () => {

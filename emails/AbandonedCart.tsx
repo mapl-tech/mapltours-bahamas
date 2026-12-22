@@ -1,4 +1,6 @@
 import { Heading, Text, Link, Section, Row, Column } from '@react-email/components'
+import { experiences, type Experience } from '../lib/experiences'
+import { picksUpAtPort } from '../lib/tour-facts'
 import { MaplLayout, Ref, keepCount, maplStyles as s, siteUrl } from './_Layout'
 import { ADMIN_CHARGE_PERCENT } from '../lib/refund-pricing'
 import { BRAND } from '../lib/region'
@@ -37,9 +39,20 @@ export default function AbandonedCart(props: AbandonedCartProps) {
   const name = firstName?.trim() || 'there'
   // Two true things about what is in the cart, a ride or a tour, never the
   // other's. A saved ride may run either way, so neither line is about landing.
+  // A tour's lines hold for every tour in this cart: the cruise port only when
+  // each one starts there (the ride to the dolphins starts at a hotel or villa),
+  // and a driver for the group, not one who "shows you around" (the ride to the
+  // dolphins' driver takes you there and back).
+  const tours = items.map((i) => experiences.find((e) => e.title === i.title)).filter((e): e is Experience => !!e)
+  const allFromPort = tours.length > 0 && tours.every(picksUpAtPort)
   const reasons = kind === 'transfer'
     ? ['A private car or van for your party alone, at one fixed fare.', "Before pickup you get your driver's name, vehicle, plate and WhatsApp number."]
-    : ['Your own licensed local driver, who shows you around.', 'Pickup at your hotel, your villa or the cruise port, and the ride back, are in the price.']
+    : [
+        'Your own licensed local driver, for your group alone.',
+        allFromPort
+          ? 'Pickup at your hotel, your villa or the cruise port, and the ride back, are in the price.'
+          : 'Pickup at your hotel or villa, and the ride back, are in the price.',
+      ]
 
   return (
     <MaplLayout preheader={`Your trip is still saved, ${name}. Pick up where you left off.`}>
