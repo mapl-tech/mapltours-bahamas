@@ -4,7 +4,7 @@ Private airport rides and private tours in Nassau and on Paradise Island, booked
 
 The owner, Dec 20 2026: "we need to make a MAPL Tours Bahamas. Create the logo. This is the partner we are working with in the Bahamas https://www.jermainestaxiandtours.com/, use his tour and transfer prices. Make sure everything is branded for this site. Create the project on a different project on this computer, mapltours-bahamas", then "feel free to use youtube video, we will get permissions after".
 
-**Where it stands (Dec 22 2026):** built and tested on this machine only, and nothing of it is on GitHub yet. Its repository, `mapl-tech/mapltours-bahamas`, was made on Dec 22 2026, empty and public: whether it stays public is the owner's to decide before the first push (`GO-LIVE.md` section 5, step 4). No Netlify site, no database, no accounts, no domain. `GO-LIVE.md` is the order to do them in, and `.env.example` every setting. `.env.local` holds placeholders that reach nothing.
+**Where it stands (Dec 22 2026):** built and tested on this machine, and on GitHub at `mapl-tech/mapltours-bahamas`, which is **public**, as the sister sites' repositories are. The owner, told what a public repository shows (the clips still waiting for permission, the partner's rates and our markup, the fare question for the lawyer), answered "push" (Dec 22 2026). So anything committed is anyone's to read: keys, guests' details and whatever a partner tells us in confidence stay out of it (`GO-LIVE.md` section 5, step 4). No Netlify site, no database, no accounts, no domain. `GO-LIVE.md` is the order to do them in, and `.env.example` every setting. `.env.local` holds placeholders that reach nothing.
 
 ## Where this came from
 
