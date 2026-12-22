@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Creates and connects this site's own Supabase project, in the Supabase account whose access token is in
- * .env.local (SUPABASE_ACCESS_TOKEN, made at https://supabase.com/dashboard/account/tokens). Each of the family's
- * sites has an account of its own, so guests, bookings and money are never mixed: a token whose account holds a
- * sister site's project is refused, before anything is read or written.
+ * Creates and connects this site's own Supabase project, with the access token in .env.local
+ * (SUPABASE_ACCESS_TOKEN, made at https://supabase.com/dashboard/account/tokens). The login and its free
+ * organization are shared with the Dominican Republic site (the owner, Dec 22 2026: "yes, create the database in the
+ * same Supabase login", then "Do what is free and best regarding the database"): an organization of its own was
+ * asked for first, but the token could not make a project in it. The project is this site's own, so its guests and
+ * bookings are never mixed with a sister site's: found by its name, and a sister's project is never read or written.
  *
  *   node scripts/setup-supabase.mjs
  *
@@ -58,7 +60,7 @@ function writeEnv(updates) {
 const env = readEnv()
 const TOKEN = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN
 if (!TOKEN) {
-  console.error('No SUPABASE_ACCESS_TOKEN in .env.local. Make one in the NEW Supabase account (https://supabase.com/dashboard/account/tokens) and add it as SUPABASE_ACCESS_TOKEN=... to .env.local.')
+  console.error('No SUPABASE_ACCESS_TOKEN in .env.local. Make one in the Supabase login (https://supabase.com/dashboard/account/tokens) and add it as SUPABASE_ACCESS_TOKEN=... to .env.local.')
   process.exit(1)
 }
 
@@ -76,30 +78,27 @@ async function api(method, p, body) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-// 1. The account: never a sister site's. And never a domain nobody has confirmed: sign-in codes are sent back to it.
+// 1. The organization: the login's own (shared, as above). And never a domain nobody has confirmed: sign-in codes are
+// sent back to it.
 const status = JSON.parse(fs.readFileSync(path.join(ROOT, 'lib/partner-status.json'), 'utf8'))
 if (status.domain?.confirmed !== true || status.domain.host !== HOST) {
   console.error(`The domain ${HOST} is not confirmed as ours (lib/partner-status.json). Register it, or put the right one in lib/region.ts, first: guests' sign-in codes are sent back to it.`)
   process.exit(1)
 }
 const projects = await api('GET', '/projects')
-if (projects.some((p) => isSister(p.id ?? p.ref))) {
-  console.error('This token belongs to an account that holds a sister site\'s database. Use this site\'s own account\'s token.')
-  process.exit(1)
-}
 const orgs = await api('GET', '/organizations')
 let org = env.SUPABASE_ORG_ID || process.env.SUPABASE_ORG_ID
 if (!org) {
   if (orgs.length !== 1) {
-    console.error(`The account has ${orgs.length} organizations; set SUPABASE_ORG_ID in .env.local to one of: ${orgs.map((o) => `${o.id} (${o.name})`).join(', ')}`)
+    console.error(`The login has ${orgs.length} organizations; set SUPABASE_ORG_ID in .env.local to one of: ${orgs.map((o) => `${o.id} (${o.name})`).join(', ')}`)
     process.exit(1)
   }
   org = orgs[0].id
 }
 
-// 2. The project: found by name (this account holds no sister site's, checked above), else created. The
-// password is saved before the request, so it is never lost.
-let project = projects.find((p) => p.name === NAME)
+// 2. The project: found by its name, never a sister's, else created. The password is saved before the request, so
+// it is never lost.
+let project = projects.find((p) => p.name === NAME && !isSister(p.id ?? p.ref))
 if (!project) {
   const password = crypto.randomBytes(30).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 40)
   writeEnv({ SUPABASE_DB_PASSWORD: password })

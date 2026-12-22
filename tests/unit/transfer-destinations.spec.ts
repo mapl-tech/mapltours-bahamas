@@ -104,9 +104,10 @@ describe('rates make sense against their area', () => {
     // deploy guard refuses a build until the partner's rates are agreed.
     expect(card.sample).toBe(partnerStatus.rates.rides.state !== 'agreed')
     for (const d of DESTINATIONS) expect(d.estimated === true, d.id).toBe(card.sample)
-    // Dec 20 2026: the fares read on our partner's page, which he has not confirmed.
-    expect(partnerStatus.rates.rides.state).toBe('sample')
-    expect(card.sample).toBe(true)
+    // Dec 20 2026: the fares read on our partner's page, samples until confirmed. Dec 22 2026: agreed as they stand, on
+    // the owner's word ("The prices are good"), and the card rebuilt by scripts/build-ride-card.mts.
+    expect(partnerStatus.rates.rides.state).toBe('agreed')
+    expect(card.sample).toBe(false)
   })
 
   test('every row costs its area\'s fare: the card prices by area, not by hotel', () => {

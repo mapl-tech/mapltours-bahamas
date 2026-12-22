@@ -1,6 +1,6 @@
 {
- "about": "Built by scripts/build-ride-card.mts; do not edit by hand. Rates: docs/partners/nassau-fares.json, SAMPLES until the partner confirms them (lib/partner-status.json).",
- "sample": true,
+ "about": "Built by scripts/build-ride-card.mts; do not edit by hand. Rates: docs/partners/nassau-fares.json, agreed with the partner (lib/partner-status.json).",
+ "sample": false,
  "includedPassengers": 2,
  "zones": [
   {

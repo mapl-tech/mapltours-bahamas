@@ -2,19 +2,19 @@
   "note": "Whether each rate card carries the partner's agreed rates, and whether the site's domain is ours. 'sample' prices let the site be built and walked on this machine; scripts/check-partner-media.mjs refuses a deploy while any card is not 'agreed' or the domain is not confirmed.",
   "domain": {
     "host": "mapltoursbahamas.com",
-    "confirmed": false,
-    "note": "A stand-in (lib/region.ts SITE_HOST). Register the domain, or choose another, before the first deploy: every sign-in, email address and canonical link points at it."
+    "confirmed": true,
+    "note": "Registered Dec 22 2026 by the owner (GoDaddy.com, LLC the registrar on record, renewal due Dec 22 2028). Its DNS is Netlify's, and it is the custom domain of the Netlify site mapltours-bahamas. lib/region.ts SITE_HOST names it: a change of domain is made there."
   },
   "rates": {
     "rides": {
-      "state": "sample",
+      "state": "agreed",
       "partner": "Jermaine's Taxi & Tours",
-      "note": "Paradise Island ($48 for two, $2 toll, $4 each extra) and Cable Beach ($22 for two, $4 each extra) are the fares on his page, read Dec 20 2026. The other five areas are the government's 2024 zone fares, because his page shows only the 2004 table for them. Cable Beach needs his word first: the government's fare there is $29."
+      "note": "Paradise Island ($48 for two, $2 toll, $4 each extra) and Cable Beach ($22 for two, $4 each extra) are the fares on his page, read Dec 20 2026. The other five areas are the government's 2024 zone fares, because his page shows only the 2004 table for them. Agreed as they stand, Cable Beach at $22 (the government's fare there is $29): the owner, Dec 22 2026, 'The prices are good'."
     },
     "tours": {
-      "state": "sample",
+      "state": "agreed",
       "partner": "Jermaine's Taxi & Tours",
-      "note": "His page: $30 a person for five or more, about two hours. Smaller parties pay the price of five. The longer tour, with no price of its own on his page, uses his $50 an hour for five hours. The ride to the dolphins at Blue Lagoon Island (204), with no price on his page either, uses two of those hours, $100: to the Paradise Island Ferry Terminal and back."
+      "note": "His page: $30 a person for five or more, about two hours. Smaller parties pay the price of five. The longer tour, with no price of its own on his page, uses his $50 an hour for five hours. The ride to the dolphins at Blue Lagoon Island (204), with no price on his page either, uses two of those hours, $100: to the Paradise Island Ferry Terminal and back. Agreed as they stand: the owner, Dec 22 2026, 'The prices are good'."
     }
   }
 }
