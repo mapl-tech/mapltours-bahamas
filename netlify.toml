@@ -33,3 +33,12 @@
   for = "/mapl-logo-email.png"
   [headers.values]
     Cache-Control = "public, max-age=2592000, stale-while-revalidate=86400"
+
+# The Netlify address served the whole site a second time (Dec 22 2026): send it to the domain, so search engines and
+# AI assistants meet one address for every page, as the pages' canonical links already say. Deploy previews and branch
+# deploys have addresses of their own and are left alone. A change of domain changes this line too (GO-LIVE.md, 1).
+[[redirects]]
+  from = "https://mapltours-bahamas.netlify.app/*"
+  to = "https://mapltoursbahamas.com/:splat"
+  status = 301
+  force = true

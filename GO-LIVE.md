@@ -6,7 +6,7 @@ Three things stop a deploy by design, whatever else is ready (`scripts/check-par
 
 ## 1. The domain
 
-1. Done Dec 22 2026: `mapltoursbahamas.com`, registered by the owner (GoDaddy the registrar on record, renewal due Dec 22 2028). To move to another, change `SITE_HOST` in `lib/region.ts`, and also the address in `.env.example`, `scripts/encode-tour-clips.mjs`, `scripts/wise-webhook-subscribe.mjs` and the two legal pages (`grep -rn mapltoursbahamas.com`).
+1. Done Dec 22 2026: `mapltoursbahamas.com`, registered by the owner (GoDaddy the registrar on record, renewal due Dec 22 2028). To move to another, change `SITE_HOST` in `lib/region.ts`, and also the address in `.env.example`, `scripts/encode-tour-clips.mjs`, `scripts/wise-webhook-subscribe.mjs`, `netlify.toml` (the Netlify address redirect) and the two legal pages (`grep -rn mapltoursbahamas.com`).
 2. Its DNS is Netlify's, and it is the Netlify site's custom domain, `www` included (Dec 22 2026). Still to do: the mailbox `contact@` on it (it has no MX record yet), and the email records Resend gives (section 5, step 2).
 3. `domain.confirmed` is true in `lib/partner-status.json` (Dec 22 2026).
 
