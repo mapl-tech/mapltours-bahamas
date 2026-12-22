@@ -1,6 +1,6 @@
 import { describe, test, expect, afterEach, vi } from 'vitest'
 
-// This site has no analytics accounts yet (lib/region ANALYTICS is all null); stand-ins keep the
+// Stand-ins, not this site's own accounts (lib/region ANALYTICS: a GA4 property, no Meta pixel yet), keep the
 // sending tested. Never MAPL Tours Jamaica's (tests/unit/region.spec.ts).
 vi.mock('../../lib/region', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/region')>()),

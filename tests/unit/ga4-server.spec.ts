@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 
-// This site has no GA4 property yet (lib/region ANALYTICS is all null); a stand-in stream keeps the
+// A stand-in stream, not this site's own GA4 property (lib/region ANALYTICS), keeps the
 // reading and sending tested. Never a sister site's (tests/unit/region.spec.ts).
 vi.mock('../../lib/region', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/region')>()),

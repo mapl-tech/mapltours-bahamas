@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 
-// This site has no GA4 property or Meta pixel yet (lib/region ANALYTICS is all null); a stand-in
+// This site has a GA4 property and no Meta pixel yet (lib/region ANALYTICS); a stand-in
 // stream and pixel keep the reading and sending tested. Never a sister site's
 // (tests/unit/region.spec.ts). The pixel is held here so a test can take it away or change it:
 // the server reports only to this site's own pixel (lib/meta-capi thisSitesPixel).

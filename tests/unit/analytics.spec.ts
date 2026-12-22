@@ -1,7 +1,8 @@
 import { describe, test, expect, afterEach, vi } from 'vitest'
 
-// This site has no Google property yet (lib/region ANALYTICS is all null); a stand-in stream keeps the sending tested.
-// Never a sister site's (tests/unit/region.spec.ts). Held here so a test can take it away.
+// A stand-in stream keeps the sending tested whatever lib/region ANALYTICS names; the site's own property is held to
+// what it is today in 'the site's own Google tags'. Never a sister site's (tests/unit/region.spec.ts). Held here so a
+// test can take it away.
 const site = vi.hoisted(() => ({ ga4: 'G-TEST0STREAM' as string | null, googleAds: null as string | null }))
 vi.mock('../../lib/region', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/region')>()),
@@ -320,12 +321,22 @@ describe('the site\'s own Google tags', () => {
     for (const e of await everyKind()) expect(sendTo(e), String(e[1])).toEqual(['G-TEST0STREAM', 'AW-TEST0ADS'])
   })
 
-  test('with no account of its own, as this site is today, an event names nobody\'s', async () => {
-    const { ANALYTICS } = await vi.importActual<typeof import('../../lib/region')>('../../lib/region')
-    expect([ANALYTICS.ga4, ANALYTICS.googleAds, ANALYTICS.gtm]).toEqual([null, null, null])
+  test('with no account of its own, an event names nobody\'s', async () => {
     site.ga4 = null
     const events = await everyKind()
     expect(events.map((e) => e[1])).toEqual(EVENTS)
     for (const e of events) expect(sendTo(e), String(e[1])).toBeUndefined()
+  })
+
+  test('as this site is today, every event names its own GA4 property alone: the one its Tag Manager container loads', async () => {
+    // Since Dec 22 2026 (the owner: "This is the analytics script"): the container GTM-KF9ZBM9D, whose one Google tag is
+    // G-PJYVWSNSGH, configured by the container and so not by the site; no Google Ads tag.
+    const { ANALYTICS } = await vi.importActual<typeof import('../../lib/region')>('../../lib/region')
+    expect(ANALYTICS).toMatchObject({ ga4: 'G-PJYVWSNSGH', ga4InContainer: true, googleAds: null, gtm: 'GTM-KF9ZBM9D' })
+    site.ga4 = ANALYTICS.ga4
+    site.googleAds = ANALYTICS.googleAds
+    const events = await everyKind()
+    expect(events.map((e) => e[1])).toEqual(EVENTS)
+    for (const e of events) expect(sendTo(e), String(e[1])).toEqual(['G-PJYVWSNSGH'])
   })
 })

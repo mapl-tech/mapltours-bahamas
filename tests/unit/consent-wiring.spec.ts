@@ -73,8 +73,10 @@ describe('the tags wait for the answer', () => {
     expect(trackers).toContain("w[`ga-disable-${GA4_ID}`] = !on")
     expect(trackers).toContain("const GA4_ID = ANALYTICS.ga4")
     expect(trackers).toContain("gtag('config', '${SITE_GA4}');")
-    // Each tag loads only once this site has its own account for it (lib/region ANALYTICS): none yet, so none loads.
-    expect(ANALYTICS).toEqual({ ga4: null, ga4InContainer: false, googleAds: null, metaPixel: null, hotjar: null, gtm: null })
+    // Each tag loads only once this site has its own account for it (lib/region ANALYTICS). Since Dec 22 2026 that is
+    // the owner's Tag Manager container and the GA4 property inside it, which the container configures; no Google Ads
+    // tag, Meta pixel or Hotjar yet, so none of those loads.
+    expect(ANALYTICS).toEqual({ ga4: 'G-PJYVWSNSGH', ga4InContainer: true, googleAds: null, metaPixel: null, hotjar: null, gtm: 'GTM-KF9ZBM9D' })
     // GA4 and Google Tag Manager share one Google block: one dataLayer, one consent line, and the container loaded
     // after it, so its Google tags read the answer before they fire.
     expect(trackers).toContain('{(GTAG_ID || GTM_ID) && <>')

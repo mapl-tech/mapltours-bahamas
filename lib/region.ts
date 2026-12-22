@@ -112,17 +112,23 @@ export const FEATURES = {
 export const GOOGLE_SIGN_IN_CLIENT_ID: string | null = '714931216208-i019dmtnaf3cob9iqdmfo22esdflp5qa.apps.googleusercontent.com'
 
 /**
- * This site's own analytics accounts. None exists yet, so every one is null and components/Trackers loads no tag at
- * all. Never put a sister site's ids here: its properties and ad audiences would fill with Bahamas visitors
+ * This site's own analytics accounts, public by nature. One that is null loads nothing (components/Trackers). Never put
+ * a sister site's ids here: its properties and ad audiences would fill with Bahamas visitors
  * (tests/unit/region.spec.ts refuses them).
  */
 export const ANALYTICS: { ga4: string | null; ga4InContainer: boolean; googleAds: string | null; metaPixel: string | null; hotjar: number | null; gtm: string | null } = {
-  ga4: null,
+  // This site's Google Analytics 4 property: the Google tag inside the Tag Manager container below (its published
+  // container, read Dec 22 2026, holds this one property and no other). The site's own events name it (lib/analytics
+  // send_to), and Google's off switch for a visitor who says no is keyed by it. The server's purchase report
+  // (lib/ga4-server) waits for a GA4_API_SECRET from this property, on Netlify.
+  ga4: 'G-PJYVWSNSGH',
   // True when the Tag Manager container below loads and configures ga4 itself: a second config would count every page
-  // view twice (components/Trackers).
-  ga4InContainer: false,
+  // view twice (components/Trackers). It does: page views and enhanced measurement.
+  ga4InContainer: true,
   googleAds: null,
   metaPixel: null,
   hotjar: null,
-  gtm: null,
+  // The owner's Tag Manager container (Dec 22 2026: "This is the analytics script"), loaded as Google's own snippet
+  // loads it (gtm.js, then gtag('js')), after the consent line and only where components/Trackers allows tags at all.
+  gtm: 'GTM-KF9ZBM9D',
 }
