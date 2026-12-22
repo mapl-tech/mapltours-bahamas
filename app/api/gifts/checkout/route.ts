@@ -7,7 +7,7 @@ import {
 } from '@/lib/gift-cards'
 import { rateLimit, getIp } from '@/lib/rate-limit'
 import { paymentsReady, missingForPayments, paymentsNotReadyBody, GIFTS_NOT_READY_MESSAGE } from '@/lib/payments-ready'
-import { PAYMENT_SITE, giftPaymentDescription } from '@/lib/payment-labels'
+import { PAYMENT_SITE, STATEMENT_SUFFIX, giftPaymentDescription } from '@/lib/payment-labels'
 
 /**
  * Buy a gift card.
@@ -132,6 +132,8 @@ export async function POST(req: Request) {
         // buyer gets this site's receipt instead, with the code
         // (lib/email/gift-card).
         description: giftPaymentDescription(card.id),
+        // "MAPL TOURS* BAHAMAS" on the buyer's card statement (lib/payment-labels).
+        statement_descriptor_suffix: STATEMENT_SUFFIX,
         // Our own kind, so a sister site's webhook never takes this sale for
         // one of its cards (lib/gift-cards GIFT_PAYMENT_KIND). No recipient
         // address either: Stripe may send this metadata to their webhooks too,

@@ -97,7 +97,7 @@ const link = { color: '#6E6A62', textDecoration: 'underline' }
  *  back on phones, whose layout already pads the card's foot; and the letterhead's tagline and footer at 14px (their
  *  classes do nothing in other emails). */
 export const AUTH_HEAD_STYLES = [
-  '.mapl-auth-cta:hover { background-color: #3A342E !important; }',
+  '.mapl-auth-cta:hover { background-color: #F5B400 !important; color: #10262B !important; }',
   '.mapl-auth-cta:focus-visible { outline: 3px solid #1A1714; outline-offset: 3px; }',
   '.mapl-auth-link:hover { color: #1A1714 !important; }',
   '.mapl-auth-link:focus-visible { outline: 2px solid #1A1714; outline-offset: 2px; }',

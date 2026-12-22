@@ -31,7 +31,7 @@ type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>,
   seq: 0,
-  intents: new Map<string, { id: string; client_secret: string; status: string; amount: number; metadata: Record<string, string>; description?: string; receipt_email?: string }>(),
+  intents: new Map<string, { id: string; client_secret: string; status: string; amount: number; metadata: Record<string, string>; description?: string; statement_descriptor_suffix?: string; receipt_email?: string }>(),
   /** The first answer to each idempotency key, as it was given. */
   idem: new Map<string, string>(),
   /** Every intent the route asked Stripe to cancel (and Stripe accepted). */
@@ -90,6 +90,7 @@ vi.mock('stripe', () => {
           amount: Number(params.amount),
           metadata: { ...(params.metadata as Record<string, string>) },
           description: params.description as string | undefined,
+          statement_descriptor_suffix: params.statement_descriptor_suffix as string | undefined,
           receipt_email: params.receipt_email as string | undefined,
         }
         db.intents.set(id, pi)
@@ -557,6 +558,7 @@ describe('POST /api/checkout: the intent says which site and booking it is for',
     const pi = intentOf(data.bookingId)
     expect(pi.metadata).toMatchObject({ site: SITE_HOST, booking_id: data.bookingId, booking_type: 'tour' })
     expect(pi.description).toBe(`MAPL Tours Bahamas MAPL-${String(data.bookingId).slice(0, 8).toUpperCase()}`)
+    expect(pi.statement_descriptor_suffix).toBe('BAHAMAS')
     expect(pi.receipt_email).toBeUndefined()
   })
 })

@@ -26,7 +26,7 @@ import { paymentsReady, missingForPayments, paymentsNotReadyBody } from '@/lib/p
 import { PAYMENT_STATE_UNKNOWN, giftSettledTrip, namedBooking, settledByThisGift, tourTripLine, unheardBookings, type NamedBooking } from '@/lib/already-paid'
 import { isUuid } from '@/lib/uuid'
 import { makePayable } from '@/lib/mint-intent'
-import { PAYMENT_SITE, bookingPaymentDescription } from '@/lib/payment-labels'
+import { PAYMENT_SITE, STATEMENT_SUFFIX, bookingPaymentDescription } from '@/lib/payment-labels'
 
 /**
  * Tour checkout, creates (or atomically reuses) a pending booking row
@@ -1202,6 +1202,8 @@ async function checkout(request: NextRequest) {
       // every intent says which site and which booking it is for, in the
       // Dashboard and in a refund made there by hand (lib/payment-labels).
       description: bookingPaymentDescription(bookingId),
+      // "MAPL TOURS* BAHAMAS" on the guest's card statement (lib/payment-labels).
+      statement_descriptor_suffix: STATEMENT_SUFFIX,
       metadata: {
         site: PAYMENT_SITE,
         booking_id: bookingId,
