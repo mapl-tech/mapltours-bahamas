@@ -104,11 +104,12 @@ export const FEATURES = {
 }
 
 /**
- * The site's own Google sign-in client, public by nature. None yet, so every "Continue with Google" says it is not
- * available (components/GoogleSignInButton) and guests sign in by email. Make one for this brand in Google Cloud and
- * give its ID here and in Supabase (GO-LIVE.md). Never a sister site's: Google's window would name that site.
+ * The site's own Google sign-in client, public by nature: the web client "MAPL Tours Bahamas" in the Google Cloud
+ * project mapl-tours-bahamas, owned by the brand's account contact@mapltoursbahamas.com, its one origin
+ * https://mapltoursbahamas.com (Dec 22 2026; the owner: "do this for me"). The same ID, with its secret, is Supabase's
+ * Google provider. Never a sister site's: Google's window would name that site.
  */
-export const GOOGLE_SIGN_IN_CLIENT_ID: string | null = null
+export const GOOGLE_SIGN_IN_CLIENT_ID: string | null = '714931216208-i019dmtnaf3cob9iqdmfo22esdflp5qa.apps.googleusercontent.com'
 
 /**
  * This site's own analytics accounts. None exists yet, so every one is null and components/Trackers loads no tag at

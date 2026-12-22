@@ -153,7 +153,9 @@ Deliberate, and left alone: the same trip filled in and paid from two separate p
 
 ## Off, or not here yet
 
-Each is off by a constant or a missing id, never by deleted code: Google sign-in (`GOOGLE_SIGN_IN_CLIENT_ID` null, so its buttons are not drawn), every analytics tag (`ANALYTICS` nulls), social accounts and listings (`SOCIAL_LINKS`, `TRIPADVISOR_LISTING`, `GOOGLE_BUSINESS_PROFILE`), the welcome pop-up, the trip tips, the tour suggestion, payouts and referral payouts, the MCP registry key, the clip copies job (`lib/clip-copies` trusts no repository), and the day planner's food stops.
+Google sign-in is on (Dec 22 2026; the owner: "do this for me"): the brand's own Google account contact@mapltoursbahamas.com, Google Cloud project `mapl-tours-bahamas` (no organization, no billing), app "MAPL Tours Bahamas" (External, In production; name, email and profile only, so no review; no logo, which would bring one), and a web client whose one origin is https://mapltoursbahamas.com. Its ID is `lib/region.ts` `GOOGLE_SIGN_IN_CLIENT_ID` and Supabase's Google provider; its secret is in `.env.local` and Supabase. Search Console proved the domain for that account with a TXT record in Netlify DNS (`google-site-verification=6o70Y3...`): never remove it, the property and the branding lean on it. Never a sister site's client: the Dominican Republic's window reads "Sign in to continue to MAPL Tours Dominican Republic".
+
+Each of these is off by a constant or a missing id, never by deleted code: every analytics tag (`ANALYTICS` nulls), social accounts and listings (`SOCIAL_LINKS`, `TRIPADVISOR_LISTING`, `GOOGLE_BUSINESS_PROFILE`), the welcome pop-up, the trip tips, the tour suggestion, payouts and referral payouts, the MCP registry key, the clip copies job (`lib/clip-copies` trusts no repository), and the day planner's food stops.
 
 ## Working here
 
