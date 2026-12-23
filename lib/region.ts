@@ -126,7 +126,11 @@ export const ANALYTICS: { ga4: string | null; ga4InContainer: boolean; googleAds
   // view twice (components/Trackers). It does: page views and enhanced measurement.
   ga4InContainer: true,
   googleAds: null,
-  metaPixel: null,
+  // This site's Meta dataset "MAPL Tours Bahamas" (Dec 22 2026; the owner: "can you add a pixel to this site and its own ads
+  // account?"), on its own ad account "MAPL Tours Bahamas" (act_3077290119277450) in the owner's portfolio "MAPL Tours
+  // Jamaica", and connected to that ad account alone. The server reports purchases to it too (lib/meta-capi: META_PIXEL_ID,
+  // this same id, and META_CAPI_TOKEN, both on Netlify).
+  metaPixel: '1696564061843762',
   // The owner's Hotjar site "MAPL Tours Bahamas" (Dec 22 2026: "This is the trcking codes for Hotjar"), loaded as Hotjar's own
   // snippet loads it, behind the same gate as every tag, and never on the staff pages (lib/tracker-gate NO_TRACKER_PATHS).
   hotjar: 6858237,
