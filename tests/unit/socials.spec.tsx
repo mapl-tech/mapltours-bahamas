@@ -9,7 +9,8 @@ import { organizationJsonLd } from '@/lib/organization-ld'
 /**
  * The footer's and the contact page's social icons (components/Socials). Every platform shows; an icon opens the
  * brand's own account once lib/region SOCIAL_LINKS names it, and the platform's home page until then, when its name is
- * the platform's alone. No account is open yet, so what one does to the site is held with made-up accounts below.
+ * the platform's alone. Instagram, the Facebook Page and YouTube are open (Dec 22 2026); TikTok is not yet, so what opening
+ * an account does to the site is held with TikTok below.
  *
  * An account is only ever this brand's: a link to a sister site's, or to a handle nobody holds, sends a guest to the
  * wrong business or to a stranger.
@@ -42,22 +43,34 @@ async function withOpen(open: { socials?: Partial<Record<(typeof PLATFORMS)[numb
   }
 }
 
-describe('today, with no account open', () => {
-  test('every platform shows and opens its own home page, named by the platform alone', () => {
+describe('today: Instagram, the Facebook Page and YouTube open, TikTok not yet', () => {
+  const OPEN = ['Instagram', 'Facebook', 'YouTube']
+
+  test("each open account's icon opens it, named as the brand's; TikTok's opens TikTok's home page, named by the platform alone", () => {
     expect(SOCIALS.map((s) => s.label)).toEqual(['Instagram', 'TikTok', 'Facebook', 'YouTube'])
     const drawn = links(renderToStaticMarkup(<Footer />))
     for (const s of SOCIALS) {
       const key = s.label.toLowerCase() as keyof typeof SOCIAL_LINKS
-      expect(SOCIAL_LINKS[key], key).toBeNull()
-      expect(s).toMatchObject({ href: SOCIAL_PLATFORM_HOMES[key], own: false })
-      expect(drawn[s.label], s.label).toContain(`href="${SOCIAL_PLATFORM_HOMES[key]}"`)
-      expect(drawn[`${BRAND} on ${s.label}`]).toBeUndefined()
+      if (OPEN.includes(s.label)) {
+        expect(SOCIAL_LINKS[key], key).toBeTruthy()
+        expect(s).toMatchObject({ href: SOCIAL_LINKS[key], own: true })
+        expect(drawn[`${BRAND} on ${s.label}`], s.label).toContain(`href="${SOCIAL_LINKS[key]}"`)
+        expect(drawn[s.label], s.label).toBeUndefined()
+      } else {
+        expect(SOCIAL_LINKS[key], key).toBeNull()
+        expect(s).toMatchObject({ href: SOCIAL_PLATFORM_HOMES[key], own: false })
+        expect(drawn[s.label], s.label).toContain(`href="${SOCIAL_PLATFORM_HOMES[key]}"`)
+        expect(drawn[`${BRAND} on ${s.label}`]).toBeUndefined()
+      }
     }
   })
 
-  test("a platform's home page is never given as the brand's own profile", () => {
-    expect(brandProfiles()).toEqual([])
-    expect(organizationJsonLd('A test.').sameAs).toEqual([])
+  test("the structured data claims the three accounts, and a platform's home page never", () => {
+    const urls = [SOCIAL_LINKS.instagram, SOCIAL_LINKS.facebook, SOCIAL_LINKS.youtube]
+    expect(brandProfiles()).toEqual([{ name: 'Instagram', url: urls[0] }, { name: 'Facebook', url: urls[1] }, { name: 'YouTube', url: urls[2] }])
+    const sameAs = organizationJsonLd('A test.').sameAs
+    expect(sameAs).toEqual(urls)
+    for (const home of Object.values(SOCIAL_PLATFORM_HOMES)) expect(sameAs).not.toContain(home)
   })
 
   test('the footer has no "Find us on" row, because there is no listing to find', () => {
@@ -70,18 +83,19 @@ describe('today, with no account open', () => {
 
 describe('once an account is open', () => {
   const INSTAGRAM = `https://www.instagram.com/${SOCIAL_HANDLE}/`
+  const TIKTOK = `https://www.tiktok.com/@${SOCIAL_HANDLE}`
 
   test('its icon opens it and is named as the brand\'s, the others stay as they are, and the structured data claims it', async () => {
-    const { socials, footer, region, ld } = await withOpen({ socials: { instagram: INSTAGRAM } })
+    const { socials, footer, region, ld } = await withOpen({ socials: { tiktok: TIKTOK } })
     const byLabel = Object.fromEntries(socials.map((s) => [s.label, s]))
-    expect(byLabel.Instagram).toMatchObject({ href: INSTAGRAM, own: true })
-    expect(byLabel.TikTok).toMatchObject({ href: SOCIAL_PLATFORM_HOMES.tiktok, own: false })
+    expect(byLabel.TikTok).toMatchObject({ href: TIKTOK, own: true })
+    expect(byLabel.Instagram).toMatchObject({ href: SOCIAL_LINKS.instagram, own: true })
     const drawn = links(footer)
-    expect(drawn[`${BRAND} on Instagram`]).toContain(`href="${INSTAGRAM}"`)
-    expect(drawn.Instagram).toBeUndefined()
-    expect(drawn.TikTok).toContain(`href="${SOCIAL_PLATFORM_HOMES.tiktok}"`)
-    expect(region.brandProfiles()).toEqual([{ name: 'Instagram', url: INSTAGRAM }])
-    expect(ld.sameAs).toEqual([INSTAGRAM])
+    expect(drawn[`${BRAND} on TikTok`]).toContain(`href="${TIKTOK}"`)
+    expect(drawn.TikTok).toBeUndefined()
+    expect(drawn[`${BRAND} on Instagram`]).toContain(`href="${SOCIAL_LINKS.instagram}"`)
+    expect(region.brandProfiles().map((p) => p.name)).toEqual(['Instagram', 'TikTok', 'Facebook', 'YouTube'])
+    expect(ld.sameAs).toContain(TIKTOK)
   })
 
   test('every account linked is the brand\'s handle on that platform, or its Facebook Page by id; never a sister site\'s', () => {

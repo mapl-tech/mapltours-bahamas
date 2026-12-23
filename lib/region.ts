@@ -43,17 +43,20 @@ export const WELCOME_CODE = 'BAHAMAS5'
 export const OWN_ACCOUNT_IDS: readonly string[] = []
 
 /**
- * The brand's own social accounts, null until the owner opens them. The footer and the contact page show every
+ * The brand's own social accounts (Dec 22 2026; the owner: "social profiles are all mapltoursbahamas", then "This is
+ * facebook" with its Page, which has no username yet, so its address is its name and id). Each was opened that day as a
+ * visitor who is not signed in and read as "MAPL Tours Bahamas". TikTok answered "Couldn't find this account" for
+ * @mapltoursbahamas, so it stays null until its address is known. The footer and the contact page show every
  * platform's icon all the same, as on the sister site (owner, Dec 12 2026: "put the social media icons up even if we
  * dont have links yet, just make them link to the social media platforms"): an account linked here replaces its
  * platform's home page (components/Socials). Only an account here is the brand's own, so nothing else (structured
  * data, llms.txt) may treat a platform's home page as one. Never a sister site's.
  */
 export const SOCIAL_LINKS: { instagram: string | null; tiktok: string | null; facebook: string | null; youtube: string | null } = {
-  instagram: null,
+  instagram: 'https://www.instagram.com/mapltoursbahamas/',
   tiktok: null,
-  facebook: null,
-  youtube: null,
+  facebook: 'https://www.facebook.com/people/MAPL-Tours-Bahamas/61598016687132/',
+  youtube: 'https://www.youtube.com/@mapltoursbahamas',
 }
 
 /** The brand's Tripadvisor listing, once the owner opens one. Until then the footer's "Find us on" is not drawn. */
