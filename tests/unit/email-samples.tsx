@@ -35,6 +35,7 @@ import TransferConfirmed from '@/emails/TransferConfirmed'
 import TransferDayOf from '@/emails/TransferDayOf'
 import TransferOperatorAlert from '@/emails/TransferOperatorAlert'
 import TravelPartyCancelled from '@/emails/TravelPartyCancelled'
+import WelcomeCode from '@/emails/WelcomeCode'
 import TravelPartyTrip from '@/emails/TravelPartyTrip'
 import VideoSubmitted from '@/emails/VideoSubmitted'
 import { getTransferPrice } from '@/lib/airport-transfers'
@@ -44,7 +45,7 @@ import { buildDriverUpdate } from '@/lib/driver-update'
 import type { Driver } from '@/lib/drivers'
 import { upsellProps } from '@/lib/email/tour-upsell'
 import { experiences, getSlug, tourPrice } from '@/lib/experiences'
-import { CONTACT_EMAIL, SITE_ORIGIN, WELCOME_CODE } from '@/lib/region'
+import { CONTACT_EMAIL, SITE_ORIGIN, WELCOME_CODE, WELCOME_PERCENT } from '@/lib/region'
 import { planUpsell, upsellSendDueMs, type UpsellBooking } from '@/lib/tour-upsell'
 import { driverUpdateForParty } from '@/lib/travel-party'
 
@@ -210,6 +211,8 @@ export const EMAIL_SAMPLES: EmailSample[] = [
   s('ClipReviewDigest', 'live-and-unlocked', createElement(ClipReviewDigest, { firstName: 'Nina', ...buildClipDigest([clip()], 5, { code: 'MAPL-AB12-5', percent: 5, expiresAt: '2028-02-16T20:00:00Z' }, SITE_ORIGIN) })),
   s('ClipReviewDigest', 'one-live-one-not', createElement(ClipReviewDigest, { firstName: 'Nina', ...buildClipDigest([clip({ id: 'a' }), clip({ id: 'b', experience_id: 201, status: 'rejected', admin_notes: 'Filmed sideways' })], 1, null, SITE_ORIGIN) })),
   s('RewardUnlocked', '', createElement(RewardUnlocked, { firstName: 'Nina', code: 'MAPL-AB12-5', percent: 5, expiresAt: '2028-02-16T20:00:00Z', milestone: 5 })),
+  // The welcome popup's code (lib/welcome-lead-server).
+  s('WelcomeCode', '', createElement(WelcomeCode, { code: WELCOME_CODE, percent: WELCOME_PERCENT })),
   s('MentionNotification', '', createElement(MentionNotification, {
     authorLabel: '@cara.lee', tourTitle: tour(202).title, destination: 'Nassau',
     parts: [{ kind: 'mention', text: '@Ana', isYou: true }, { kind: 'text', text: ' the flamingos walk right past you' }],

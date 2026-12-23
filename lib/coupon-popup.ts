@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { WELCOME_CODE } from './region'
+import { WELCOME_CODE, WELCOME_PERCENT } from './region'
 
 /**
  * The 5% code popup: when it may appear, and the memory that decides it.
@@ -18,7 +18,7 @@ import { WELCOME_CODE } from './region'
 export const POPUP_DELAY_MS = 10_000
 export const POPUP_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
 export const POPUP_CODE = WELCOME_CODE
-export const POPUP_PERCENT = 5
+export const POPUP_PERCENT = WELCOME_PERCENT
 
 export interface PopupMemory {
   /** When the popup last opened, epoch ms. Null: never. */

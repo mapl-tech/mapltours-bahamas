@@ -34,10 +34,18 @@ export const TIME_ZONE = 'America/Nassau'
 export const TIME_LABEL = 'Nassau time'
 
 /**
- * The welcome discount code: the popup's code, the third cart reminder's and the prospect trip tips'. A stand-in
- * until the owner names it, and it works only once a coupon of that code exists in this site's own database.
+ * The welcome discount code: the popup's code, the third cart reminder's and the prospect trip tips'. The owner named
+ * it on Dec 23 2026 ("The code for this site is BAHAMAS5 make sure it is perfect"), and its coupon was made that day
+ * in this site's own database, as the office's Coupons page saves one: 5% off a ride or a tour, once per email, no
+ * overall limit, no minimum and no end date. A code works only while a coupon of that code is active there.
  */
 export const WELCOME_CODE = 'BAHAMAS5'
+/**
+ * What the welcome code takes off, as the popup, its email and the reminders say it. The popup's sign-up hands the code
+ * out only while its coupon still takes exactly this, on a ride or a tour, for anyone, with no minimum and no end date
+ * (lib/welcome-lead `welcomeCodeProblem`): a code changed on the Coupons page would make those words untrue.
+ */
+export const WELCOME_PERCENT = 5
 
 /** This site's own sign-in accounts (Supabase user ids in this site's database), whose clips are the brand's. None yet. */
 export const OWN_ACCOUNT_IDS: readonly string[] = []
@@ -91,12 +99,16 @@ export const SOCIAL_PLATFORM_HOMES: Record<keyof typeof SOCIAL_LINKS, string> = 
 export const SOCIAL_HANDLE = 'mapltoursbahamas'
 
 /**
- * Features that lean on something this site does not have yet. The 5% popup's email goes out through a lead function
- * of the site's own (LEAD_UPSTREAM_URL) and needs the welcome coupon in this site's database; until both exist it
- * stays off, so no Bahamas guest lands on another site's list.
+ * Features that can be switched off without deleting their code.
  */
 export const FEATURES = {
-  couponPopup: false,
+  /**
+   * The 5% welcome popup (components/CouponPopup), on since Dec 23 2026 (the owner: "yes, build it and turn it on").
+   * Its sign-up is this site's own (app/api/lead, lib/welcome-lead-server): the code email from this site, the guest's
+   * HubSpot contact in this site's portal, never a sister site's list. It hands the code out only while the coupon
+   * still matches its words (WELCOME_PERCENT).
+   */
+  couponPopup: true,
   /**
    * Whether the driver portal (/driver) shows tour bookings and lets a fleet manager change them
    * (lib/driver-portal-data, lib/dispatch-change-server). On: one partner drives the rides and runs the tours. Turn it

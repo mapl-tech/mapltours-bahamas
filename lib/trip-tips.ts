@@ -20,6 +20,12 @@ export const TIPS_LABEL = `Send me trip tips from ${BRAND}, about twice a month.
  * TRIP_TIPS_ENABLED=1, not before.
  */
 export const TIPS_ON_LINE = 'Trip tips are on. The first one comes in a couple of days.'
+/**
+ * Whether the welcome popup offers the box at all. Off: nothing records the yes and the daily job does not send
+ * (TRIP_TIPS_ENABLED), so the box would promise mail that never comes. The popup went live without it on Dec 23 2026
+ * (the owner agreed to "the 'send me trip tips' box hidden"). Turn it on in the release that records the yes.
+ */
+export const TIPS_SIGNUP_OPEN = false
 
 /** What the box looked like before the visitor touched it. */
 export type TipsDefault = 'checked' | 'unchecked'

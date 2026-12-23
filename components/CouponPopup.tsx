@@ -22,7 +22,7 @@ import {
   isAutomatedVisit,
   useCouponPopupStore,
 } from '@/lib/coupon-popup'
-import { TIPS_LABEL, TIPS_ON_LINE, type TipsDefault } from '@/lib/trip-tips'
+import { TIPS_LABEL, TIPS_ON_LINE, TIPS_SIGNUP_OPEN, type TipsDefault } from '@/lib/trip-tips'
 import { lockScroll } from '@/lib/scroll-lock'
 import { HERO_POSITION, HERO_POSTER } from '@/lib/images'
 import { BRAND } from '@/lib/region'
@@ -168,6 +168,9 @@ function Sheet({ place, closing, onClose }: { place: Place; closing: boolean; on
   const errorId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  // The heading that replaces the form once the code is on its way: focus goes to it, or it would fall out of the
+  // dialog with the form that held it, onto the page behind (measured Dec 23 2026).
+  const doneTitleRef = useRef<HTMLHeadingElement>(null)
   const scrimPress = useRef(false)
   useFocusTrap(panelRef, onClose)
 
@@ -196,6 +199,10 @@ function Sheet({ place, closing, onClose }: { place: Place; closing: boolean; on
   // A counted lock (lib/scroll-lock): safe whatever else holds the page still.
   useEffect(() => lockScroll(), [])
 
+  useEffect(() => {
+    if (phase === 'done') doneTitleRef.current?.focus({ preventScroll: true })
+  }, [phase])
+
   // On a desktop pointer the field takes focus at once, one click saved. On
   // phones it must not: the keyboard would rise over the sheet before the
   // guest has read the offer.
@@ -220,7 +227,7 @@ function Sheet({ place, closing, onClose }: { place: Place; closing: boolean; on
       const r = await fetch('/api/lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: value, website, place, page: window.location.href, eventId, optIn, optInDefault: tipsDefault }),
+        body: JSON.stringify({ email: value, website, place, page: window.location.href, eventId, optIn: TIPS_SIGNUP_OPEN && optIn, optInDefault: tipsDefault }),
       })
       const j = (await r.json().catch(() => ({}))) as { ok?: boolean; code?: string; error?: string; tips?: boolean }
       if (!r.ok || !j.ok) {
@@ -353,18 +360,21 @@ function Sheet({ place, closing, onClose }: { place: Place; closing: boolean; on
                 {error && (
                   <p id={errorId} role="alert" className="cpop-error">{error}</p>
                 )}
-                {/* A real checkbox wrapped in its label, so the whole row is the target. */}
-                <label className="cpop-tips">
-                  <input
-                    type="checkbox"
-                    name="tips"
-                    value="yes"
-                    checked={optIn}
-                    onChange={(e) => setOptIn(e.target.checked)}
-                    disabled={phase === 'busy'}
-                  />
-                  <span>{TIPS_LABEL}</span>
-                </label>
+                {/* A real checkbox wrapped in its label, so the whole row is the target. Only while the tips can be
+                    recorded and sent (lib/trip-tips TIPS_SIGNUP_OPEN): a box for mail that never comes is a false promise. */}
+                {TIPS_SIGNUP_OPEN && (
+                  <label className="cpop-tips">
+                    <input
+                      type="checkbox"
+                      name="tips"
+                      value="yes"
+                      checked={optIn}
+                      onChange={(e) => setOptIn(e.target.checked)}
+                      disabled={phase === 'busy'}
+                    />
+                    <span>{TIPS_LABEL}</span>
+                  </label>
+                )}
                 <button type="submit" className="cpop-cta" disabled={phase === 'busy'} aria-busy={phase === 'busy'}>
                   {phase === 'busy' ? 'Sending your code…' : 'Send my code'}
                 </button>
@@ -375,7 +385,7 @@ function Sheet({ place, closing, onClose }: { place: Place; closing: boolean; on
           ) : (
             <div aria-live="polite">
               <p className="cpop-kicker">Your code</p>
-              <h2 id={titleId} className="cpop-title">It is on its way to {email.trim().toLowerCase()}.</h2>
+              <h2 ref={doneTitleRef} tabIndex={-1} id={titleId} className="cpop-title">It is on its way to {email.trim().toLowerCase()}.</h2>
               <p id={descId} className="cpop-sub">Type it in the code box at checkout. It takes {POPUP_PERCENT}% off a tour or an airport ride.</p>
               <div className="cpop-codebox">
                 <span className="cpop-code">{code}</span>
