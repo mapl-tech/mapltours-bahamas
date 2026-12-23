@@ -12,7 +12,9 @@ import { localHour } from '../../lib/local-time'
  */
 
 const DIR = join(process.cwd(), 'netlify/functions')
-const JOBS = readdirSync(DIR).filter((f) => f.endsWith('.mjs')).map((f) => {
+/** Functions Netlify runs on one of its own events, by their name, rather than on a clock. */
+const EVENT_FUNCTIONS = ['deploy-succeeded']
+const JOBS = readdirSync(DIR).filter((f) => f.endsWith('.mjs') && !EVENT_FUNCTIONS.includes(f.replace(/\.mjs$/, ''))).map((f) => {
   const src = readFileSync(join(DIR, f), 'utf8')
   return { name: f.replace(/\.mjs$/, ''), src, schedule: /schedule: '([^']+)'/.exec(src)?.[1] ?? '', hour: /export const HOUR = (\d+)/.exec(src)?.[1] }
 })
@@ -25,7 +27,7 @@ describe('the daily jobs keep Nassau time', () => {
 
   test('every job that runs at a set hour asks whose hour it is; the rest run every hour or oftener', () => {
     expect(daily.map((j) => j.name).sort()).toEqual([
-      'clip-digest-cron', 'driver-payouts-cron', 'referral-digests-cron', 'referral-payouts-cron', 'review-request-cron', 'tour-upsell-cron', 'trip-tips-cron',
+      'clip-digest-cron', 'driver-payouts-cron', 'indexnow-cron', 'referral-digests-cron', 'referral-payouts-cron', 'review-request-cron', 'tour-upsell-cron', 'trip-tips-cron',
     ])
     for (const j of daily) {
       expect(j.hour, j.name).toBeDefined()

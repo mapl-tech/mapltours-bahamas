@@ -7,9 +7,10 @@
  *   npx tsx scripts/indexnow-submit.mts --dry-run  prints what it would send, sends nothing
  *   npx tsx scripts/indexnow-submit.mts <url> ...  submits just those pages (this site's only)
  *
- * Run it after a deploy that adds or changes pages, once the deploy is live: it first checks that the live key
- * file holds the key, since IndexNow refuses the submission otherwise. Submit pages that changed, not the whole
- * sitemap after every push: the engines ask for changed pages only.
+ * Since Dec 23 2026 the site does this by itself, after each production deploy and once a day, and sends only the
+ * pages that changed (app/api/indexnow). This script is for a send by hand: it first checks that the live key file
+ * holds the key, since IndexNow refuses the submission otherwise. Name the pages that changed rather than send the
+ * whole sitemap: the engines ask for changed pages only ("Do not resubmit unchanged URLs").
  */
 import { INDEXNOW_ENDPOINT, INDEXNOW_KEY, INDEXNOW_KEY_LOCATION, indexNowAnswer, indexNowBody, ownUrls } from '../lib/indexnow'
 import { SITE_ORIGIN } from '../lib/region'

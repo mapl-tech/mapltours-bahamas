@@ -118,8 +118,10 @@ function Masthead({ renderedAt, subject }: { renderedAt: string; subject?: strin
       }}
     >
       <div className="container" style={{ maxWidth: 1120 }}>
-        {/* Top dateline strip */}
+        {/* Top dateline strip. Its date is the build's day, not news: IndexNow's fingerprint skips it
+            (lib/indexnow INDEX_IGNORE_ATTR), or every deploy on a new day would send the journal again. */}
         <div
+          data-index-ignore="dateline"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
