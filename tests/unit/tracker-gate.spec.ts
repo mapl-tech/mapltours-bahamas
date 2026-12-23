@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
-import { isTrackedHost, withoutSecretParams } from '../../lib/tracker-gate'
+import { isTrackedHost, trackersAllowedOn, withoutSecretParams } from '../../lib/tracker-gate'
 import { middleware } from '../../middleware'
 import { SITE_HOST, SITE_ORIGIN } from '../../lib/region'
 
@@ -24,6 +24,25 @@ describe('only the live site feeds the live pixel and GA', () => {
     'mapltours.com', 'www.mapltours.com', 'mapltoursdr.com', 'www.mapltoursdr.com',
   ])('%s is not', (h) => {
     expect(isTrackedHost(h)).toBe(false)
+  })
+})
+
+describe('pages that never carry a tag', () => {
+  // Where a referrer types bank details, and the staff's pages (the office desk and the driver portal), which show every
+  // guest's name, phone, hotel and flight: Hotjar would record them and the Meta pixel's automatic matching read them.
+  test.each([
+    '/referrals', '/referrals/login', '/admin', '/admin/', '/admin/bookings', '/admin/dispatch/MAPL-0001', '/admin/referrals',
+    '/driver', '/driver/login',
+  ])('%s carries none', (p) => {
+    expect(trackersAllowedOn(p)).toBe(false)
+  })
+  test.each([
+    '/', '/transfers', '/transfers/checkout', '/checkout', '/experience/nassau-sightseeing-tour', '/profile', '/login',
+    // Only whole names: a page whose name merely starts the same way is a guest's page like any other.
+    '/administration-fees', '/drivers-wanted', '/blog/admin',
+    null, undefined, '',
+  ])('%s may carry them', (p) => {
+    expect(trackersAllowedOn(p)).toBe(true)
   })
 })
 

@@ -127,7 +127,9 @@ export const ANALYTICS: { ga4: string | null; ga4InContainer: boolean; googleAds
   ga4InContainer: true,
   googleAds: null,
   metaPixel: null,
-  hotjar: null,
+  // The owner's Hotjar site "MAPL Tours Bahamas" (Dec 22 2026: "This is the trcking codes for Hotjar"), loaded as Hotjar's own
+  // snippet loads it, behind the same gate as every tag, and never on the staff pages (lib/tracker-gate NO_TRACKER_PATHS).
+  hotjar: 6858237,
   // The owner's Tag Manager container (Dec 22 2026: "This is the analytics script"), loaded as Google's own snippet
   // loads it (gtm.js, then gtag('js')), after the consent line and only where components/Trackers allows tags at all.
   gtm: 'GTM-KF9ZBM9D',

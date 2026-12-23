@@ -74,9 +74,9 @@ describe('the tags wait for the answer', () => {
     expect(trackers).toContain("const GA4_ID = ANALYTICS.ga4")
     expect(trackers).toContain("gtag('config', '${SITE_GA4}');")
     // Each tag loads only once this site has its own account for it (lib/region ANALYTICS). Since Dec 22 2026 that is
-    // the owner's Tag Manager container and the GA4 property inside it, which the container configures; no Google Ads
-    // tag, Meta pixel or Hotjar yet, so none of those loads.
-    expect(ANALYTICS).toEqual({ ga4: 'G-PJYVWSNSGH', ga4InContainer: true, googleAds: null, metaPixel: null, hotjar: null, gtm: 'GTM-KF9ZBM9D' })
+    // the owner's Tag Manager container and the GA4 property inside it, which the container configures, and Hotjar; no
+    // Google Ads tag or Meta pixel yet, so neither of those loads.
+    expect(ANALYTICS).toEqual({ ga4: 'G-PJYVWSNSGH', ga4InContainer: true, googleAds: null, metaPixel: null, hotjar: 6858237, gtm: 'GTM-KF9ZBM9D' })
     // GA4 and Google Tag Manager share one Google block: one dataLayer, one consent line, and the container loaded
     // after it, so its Google tags read the answer before they fire.
     expect(trackers).toContain('{(GTAG_ID || GTM_ID) && <>')
@@ -100,7 +100,8 @@ describe('the tags wait for the answer', () => {
     // another tab or on the bio page, or a yes that lapsed), but never where a guest pays or signs in and never
     // while a payment is going through; leaving such a page is when it happens instead.
     expect(trackers).toContain('if (!tagsMounted.current || decision === \'wait\') return')
-    // ...and on arriving with the tags at a page that may never carry them (lib/tracker-gate NO_TRACKER_PATHS: /referrals).
+    // ...and on arriving with the tags at a page that may never carry them (lib/tracker-gate NO_TRACKER_PATHS: /referrals,
+    // /admin, /driver).
     expect(trackers).toContain('if ((consentPromptAllowedOn(pathname) || !trackersAllowedOn(pathname)) && !isPaymentInFlight()) window.location.reload()')
     expect(trackers).toContain("const allowed = tracked && decision === 'allow' && !internal && trackersAllowedOn(pathname)")
     expect(trackers).toContain('}, [allowed, decision, pathname])')

@@ -18,14 +18,17 @@ export function isTrackedHost(hostname: string): boolean {
 }
 
 /**
- * Pages that never carry the tags (Nov 26 2026): /referrals, where a referrer
- * types their Wise account and routing numbers, and the admin's view of the
- * referrers. Hotjar records the page and the Meta pixel's automatic matching
- * reads form fields, so neither may ever run there. A visitor who arrives
- * from a page that loaded them gets the page loaded again, without them,
- * before anything is typed (components/Trackers).
+ * Pages that never carry the tags: /referrals, where a referrer types their
+ * Wise account and routing numbers (Nov 26 2026), and the staff's pages, the
+ * office desk (/admin) and the driver portal (/driver), which show every
+ * guest's name, phone, hotel and flight (Dec 22 2026, when Hotjar came on).
+ * Hotjar records the page and the Meta pixel's automatic matching reads form
+ * fields, so neither may ever run there, and the staff's own visits are not
+ * the guests' to count. A visitor who arrives from a page that loaded them
+ * gets the page loaded again, without them, before anything is typed
+ * (components/Trackers).
  */
-export const NO_TRACKER_PATHS = /^\/(referrals|admin\/referrals)(\/|$)/
+export const NO_TRACKER_PATHS = /^\/(referrals|admin|driver)(\/|$)/
 
 export function trackersAllowedOn(pathname: string | null | undefined): boolean {
   return !NO_TRACKER_PATHS.test(String(pathname ?? ''))
