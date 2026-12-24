@@ -7,6 +7,7 @@ import Trackers from '@/components/Trackers'
 import { BRAND, COUNTRY, COUNTRY_CODE, HOME_CITY, SITE_ORIGIN } from '@/lib/region'
 import { TOUR_ZONES, TOUR_ZONE_LABEL } from '@/lib/tour-zones'
 import { HEAD_WHITESPACE_FIX } from '@/lib/head-whitespace-fix'
+import { WEBMCP_WAIT_SCRIPT } from '@/lib/webmcp-ready'
 // The business as structured data, every price in it worked out from the live rate cards (lib/organization-ld).
 import { organizationJsonLd } from '@/lib/organization-ld'
 
@@ -131,6 +132,9 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <script dangerouslySetInnerHTML={{ __html: HEAD_WHITESPACE_FIX }} />
+        {/* Tells a browser agent (Chrome 160+) that this page's WebMCP tools are still coming, so it waits for them
+            rather than reading none: they register a second after load. In <head>, before Chrome's cutoff. */}
+        <script dangerouslySetInnerHTML={{ __html: WEBMCP_WAIT_SCRIPT }} />
         <JsonLd />
         {/* Search Console's verification tag goes here once this site's own property exists: a sister site's token
             proves only its own domain. */}

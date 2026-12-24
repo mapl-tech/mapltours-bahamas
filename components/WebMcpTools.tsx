@@ -7,6 +7,7 @@ import { useCartStore } from '@/lib/cart'
 import { addTourToCart, buildWebMcpTools, registerWebMcpTools, type ModelContextLike } from '@/lib/webmcp-tools'
 import { isPaymentInFlight } from '@/lib/payment-lock'
 import { markAgentAttribution } from '@/lib/attribution'
+import { markToolsReady } from '@/lib/webmcp-ready'
 
 /**
  * Registers the site's WebMCP tools with the browser when it has the API
@@ -17,7 +18,8 @@ export default function WebMcpTools() {
   const router = useRouter()
   useEffect(() => {
     const mc = (document as unknown as { modelContext?: ModelContextLike }).modelContext
-    if (!mc || typeof mc.registerTool !== 'function') return
+    // An agent told in <head> to wait for the tools (lib/webmcp-ready) reads them once this runs, whatever happens.
+    if (!mc || typeof mc.registerTool !== 'function') { markToolsReady(); return }
     const ac = new AbortController()
     const tools = buildWebMcpTools({
       origin: window.location.origin,
@@ -34,6 +36,7 @@ export default function WebMcpTools() {
       navigate: (path) => router.push(path),
     })
     registerWebMcpTools(mc, tools, ac.signal)
+    markToolsReady()
     // Chrome 152 rejects the registration promise when the signal aborts
     // (unregister-by-signal lands in 153); the rejection is expected noise.
     return () => ac.abort(new DOMException('WebMcpTools unmounted', 'AbortError'))

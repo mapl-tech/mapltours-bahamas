@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import dynamic from 'next/dynamic'
 import { usePathname } from 'next/navigation'
+import { toolsHiddenOn } from '@/lib/webmcp-ready'
 import TopNav from './TopNav'
 import ItineraryPanel from './ItineraryPanel'
 import TripNotice from './TripNotice'
@@ -56,7 +57,9 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
   const hideNav = pathname === '/login' || pathname.startsWith('/admin') || pathname.startsWith('/driver') || pathname.startsWith('/experience') || pathname.startsWith('/referrals')
   // WebMCP tools exist only where a traveller can shop: not on the login
   // screen, the admin area or the driver portal. The /experience reel is a shop.
-  const hideTools = pathname === '/login' || pathname.startsWith('/admin') || pathname.startsWith('/driver') || pathname.startsWith('/referrals')
+  // One rule with the <head> script that asks agents to wait for the tools
+  // (lib/webmcp-ready), so it never makes them wait on a page without any.
+  const hideTools = toolsHiddenOn(pathname)
 
   // Both stores use skipHydration so SSR and the first client paint render
   // identical (empty cart / USD) HTML. Load the persisted state once, after
