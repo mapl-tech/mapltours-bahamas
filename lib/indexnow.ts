@@ -67,11 +67,19 @@ export function indexNowAnswer(status: number): string {
 /** What an element marked `data-index-ignore` holds is not the page's content: the journal's dateline is the build's day. */
 export const INDEX_IGNORE_ATTR = 'data-index-ignore'
 
+/**
+ * The opening tag of a marked element. A regex literal, never `new RegExp` of a template: the production minifier
+ * folds a template that holds only constants into a string, and wrote its `\b` there as a backspace. On the live
+ * site the pattern then matched nothing, the dateline counted, and the journal was sent again on Dec 24 2026, while
+ * every test, run on the unminified source, passed. `indexnow-sync.spec` holds the attribute and this in step.
+ */
+export const IGNORED_OPENING_TAG = /<([a-zA-Z][\w-]*)\b[^>]*\sdata-index-ignore\b[^>]*>/
+
 /** The HTML without the elements marked `data-index-ignore`, nested elements of the same name and all. */
 export function stripIgnored(html: string): string {
   let out = html
   for (let guard = 0; guard < 100; guard++) {
-    const open = new RegExp(`<([a-zA-Z][\\w-]*)\\b[^>]*\\s${INDEX_IGNORE_ATTR}\\b[^>]*>`).exec(out)
+    const open = IGNORED_OPENING_TAG.exec(out)
     if (!open) break
     const tag = open[1]
     const start = open.index

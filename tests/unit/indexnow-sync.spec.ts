@@ -1,7 +1,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
-import { INDEXNOW_ENDPOINT, INDEXNOW_KEY, pageFingerprint, planIndexNow, stripIgnored } from '@/lib/indexnow'
+import { IGNORED_OPENING_TAG, INDEX_IGNORE_ATTR, INDEXNOW_ENDPOINT, INDEXNOW_KEY, pageFingerprint, planIndexNow, stripIgnored } from '@/lib/indexnow'
 
 /**
  * IndexNow after each deploy and once a day (app/api/indexnow): only the pages whose words changed, the new ones and
@@ -44,6 +44,22 @@ describe('pageFingerprint: what a search engine reads, never what the build rena
 
   test('the journal\'s dateline strip carries the mark', () => {
     expect(readFileSync('components/BlogIndex.tsx', 'utf8')).toMatch(/data-index-ignore="dateline"/)
+  })
+
+  test('the mark is found by a regex literal, which the production minifier cannot rewrite, in step with the attribute', () => {
+    // Dec 24 2026: built with new RegExp from a template of constants, the pattern was folded into a string in the
+    // production build with its \b written as a backspace, so on the live site it matched nothing.
+    expect(IGNORED_OPENING_TAG).toBeInstanceOf(RegExp)
+    expect(IGNORED_OPENING_TAG.source).toContain(`\\s${INDEX_IGNORE_ATTR}\\b`)
+    expect(IGNORED_OPENING_TAG.flags).toBe('')
+    expect(readFileSync('lib/indexnow.ts', 'utf8')).not.toMatch(/new RegExp\(`<\(\[a-zA-Z\]/)
+  })
+
+  test('the live journal\'s own markup: the same fingerprint whatever day the dateline names', () => {
+    const live = '<head><title>The MAPL Tours Bahamas Journal</title></head><body><div data-index-ignore="dateline" style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600">Vol. I · No. XII</span><span style="color:var(--text-tertiary)">Thursday, December 24, 2026</span></div><main><h1>Journal</h1><p>Ten guides to Nassau.</p></main></body>'
+    expect(stripIgnored(live)).not.toContain('December 24')
+    expect(pageFingerprint(live)).toBe(pageFingerprint(live.replace('Thursday, December 24', 'Friday, December 25')))
+    expect(pageFingerprint(live)).not.toBe(pageFingerprint(live.replace('Ten guides', 'Eleven guides')))
   })
 })
 

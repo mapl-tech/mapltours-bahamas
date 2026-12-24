@@ -6,6 +6,7 @@
     "dev": "next dev",
     "prebuild": "node scripts/check-partner-media.mjs && node scripts/snapshot-tour-rates.mjs",
     "build": "next build",
+    "postbuild": "node scripts/check-built-patterns.mjs",
     "start": "next start",
     "lint": "next lint",
     "test:unit": "vitest run",
