@@ -48,3 +48,22 @@ export function markToolsReady(win: Record<string, unknown> = window as unknown 
     // Never let the signal break the page.
   }
 }
+
+/** What stands in for the tools when their code cannot be downloaded: nothing. */
+function NoTools(): null {
+  return null
+}
+
+/**
+ * Loads the tools' code for LayoutShell's next/dynamic. A download that fails (a phone losing its signal, a deploy
+ * replacing the file) means no tools on this page, and agents told to wait are let go at once. Thrown, the failure
+ * reached the root's error boundary, and the page the visitor was reading turned into "Something broke on our end"
+ * (Dec 24 2026, a production build with the file refused). Since the origin trial (next.config.mjs) every Chrome,
+ * 149 to 166, downloads it a second after load, not only agents.
+ */
+export function toolsOrNothing<M>(load: () => Promise<M>, win?: Record<string, unknown>): Promise<M | { default: typeof NoTools }> {
+  return load().catch(() => {
+    markToolsReady(win)
+    return { default: NoTools }
+  })
+}

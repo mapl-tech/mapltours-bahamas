@@ -3,16 +3,18 @@
 import { useState, useEffect } from 'react'
 import dynamic from 'next/dynamic'
 import { usePathname } from 'next/navigation'
-import { toolsHiddenOn } from '@/lib/webmcp-ready'
+import { toolsHiddenOn, toolsOrNothing } from '@/lib/webmcp-ready'
 import TopNav from './TopNav'
 import ItineraryPanel from './ItineraryPanel'
 import TripNotice from './TripNotice'
 import PageTransition from './PageTransition'
 // The WebMCP tool registrations pull the whole rate card and catalogue into
 // the layout chunk (about 105 KB before gzip) for a feature only browsers
-// with document.modelContext can use. Split off, and mounted after load
-// and only in those browsers.
-const WebMcpTools = dynamic(() => import('./WebMcpTools'), { ssr: false })
+// with document.modelContext can use: since the origin trial
+// (next.config.mjs), every Chrome from 149 to 166. Split off, mounted after
+// load and only in those browsers, and a download that fails draws nothing
+// rather than the error screen (toolsOrNothing).
+const WebMcpTools = dynamic(() => toolsOrNothing(() => import('./WebMcpTools')), { ssr: false })
 import ScrollReveal from './ScrollReveal'
 // The 5% code popup only opens on / and /explore (lib/coupon-popup) and only
 // on the client, ten seconds in; loading it lazily keeps it out of the

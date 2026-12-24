@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { TOOLS_READY_KEY, WEBMCP_WAIT_SCRIPT, markToolsReady, toolsHiddenOn } from '@/lib/webmcp-ready'
+import { TOOLS_READY_KEY, WEBMCP_WAIT_SCRIPT, markToolsReady, toolsHiddenOn, toolsOrNothing } from '@/lib/webmcp-ready'
 
 /**
  * The site registers its WebMCP tools about a second after the load event, so an agent that read them the moment a
@@ -86,5 +86,32 @@ describe('telling browser agents to wait for the WebMCP tools', () => {
     const tools = read('components/WebMcpTools.tsx')
     expect(tools).toContain("if (!mc || typeof mc.registerTool !== 'function') { markToolsReady(); return }")
     expect(tools.indexOf('markToolsReady()', tools.indexOf('registerWebMcpTools(mc, tools, ac.signal)'))).toBeGreaterThan(-1)
+  })
+})
+
+describe('a failed download of the tools never takes the page down', () => {
+  // Since the origin trial every Chrome, 149 to 166, downloads the tools' code a second after load. Refused on a
+  // production build (Dec 24 2026), the failure reached the root's error boundary: "Something broke on our end".
+  test('it draws nothing, and an agent told to wait is let go', async () => {
+    const win = runHead('/transfers', { waitForToolsUntil: vi.fn() })
+    const done = vi.fn()
+    win[TOOLS_READY_KEY] = done
+    const mod = await toolsOrNothing(() => Promise.reject(new Error('ChunkLoadError: Loading chunk 395 failed.')), win)
+    expect(done).toHaveBeenCalledTimes(1)
+    const Draw = (mod as { default: () => unknown }).default
+    expect(Draw()).toBeNull()
+  })
+
+  test('a good download is handed on as it came, and the wait is left to WebMcpTools', async () => {
+    const done = vi.fn()
+    const real = { default: () => null }
+    expect(await toolsOrNothing(() => Promise.resolve(real), { [TOOLS_READY_KEY]: done })).toBe(real)
+    expect(done).not.toHaveBeenCalled()
+  })
+
+  test('wired in: LayoutShell loads WebMcpTools through it', () => {
+    expect(read('components/LayoutShell.tsx')).toContain(
+      "const WebMcpTools = dynamic(() => toolsOrNothing(() => import('./WebMcpTools')), { ssr: false })",
+    )
   })
 })
