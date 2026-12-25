@@ -4,24 +4,26 @@ import { readFileSync } from 'node:fs'
 /**
  * The driver a new paid ride is given (lib/default-driver), in both states.
  *
- *  - Nobody named, as on this site today (lib/dispatch DEFAULT_DRIVER is
- *    null): nothing is read and nothing is stamped, and no path after a
- *    payment throws or skips a notification because of it.
- *  - Somebody named, the day the owner sets one: the saved, working driver of
- *    that name with the details saved now, or the constant whenever that
- *    cannot be read cleanly. The paid path never waits long or fails because
- *    of it. Held with a made-up driver in place of the constant.
+ *  - Somebody named, as on this site since Dec 24 2026: Jermaine, our partner
+ *    and fleet manager (lib/dispatch DEFAULT_DRIVER). The saved, working
+ *    driver of that name with the details saved now, or the constant whenever
+ *    that cannot be read cleanly. The paid path never waits long or fails
+ *    because of it. Held with the real constant, and with a made-up driver.
+ *  - Nobody named, as before then, and should the default ever be taken out:
+ *    nothing is read and nothing is stamped, and no path after a payment
+ *    throws or skips a notification because of it. Held with null in place of
+ *    the constant.
  */
 const dd = vi.hoisted(() => ({
   named: { driver_name: 'Marcus Rolle', driver_phone: '+1 242 555 0123', driver_vehicle: 'Toyota HiAce, silver', driver_plate: 'TN 123' },
-  useNamed: true,
+  mode: 'named' as 'named' | 'none' | 'real',
 }))
 vi.mock('@/lib/dispatch', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/dispatch')>()
   return {
     ...real,
     get DEFAULT_DRIVER() {
-      return dd.useNamed ? dd.named : real.DEFAULT_DRIVER
+      return dd.mode === 'named' ? dd.named : dd.mode === 'none' ? null : real.DEFAULT_DRIVER
     },
   }
 })
@@ -48,15 +50,44 @@ function svc(answer: unknown, opts: { throwOnFrom?: boolean; delayMs?: number } 
   }
 }
 
-beforeEach(() => { dd.useNamed = true })
+beforeEach(() => { dd.mode = 'named' })
 
-describe('this site: nobody is the default driver yet', () => {
-  beforeEach(() => { dd.useNamed = false })
+describe('this site: Jermaine, our partner and fleet manager, is every ride\'s default driver', () => {
+  beforeEach(() => { dd.mode = 'real' })
 
-  test('the code names no driver, no number, no vehicle and no plate', async () => {
+  test('his first name and the number his own page publishes, and no vehicle or plate until they are known', async () => {
     const real = await vi.importActual<typeof import('@/lib/dispatch')>('@/lib/dispatch')
-    expect(real.DEFAULT_DRIVER).toBeNull()
+    const page = JSON.parse(readFileSync('docs/partners/jermaine-site.json', 'utf8'))
+    expect(real.DEFAULT_DRIVER).toEqual({ driver_name: 'Jermaine', driver_phone: page.business.phone, driver_vehicle: '', driver_plate: '' })
   })
+
+  test('his details as saved in the roster under that name win; until then the constant is stamped', async () => {
+    const saved = svc({ data: [row({ name: 'Jermaine' })], error: null })
+    expect(await defaultDriverColumns(saved)).toEqual({ driver_name: 'Jermaine', driver_phone: '+1 242 555 0177', driver_vehicle: 'Honda Odyssey, white', driver_plate: 'TN 177' })
+    expect(saved.seen).toContainEqual(['eq:name', 'Jermaine'])
+    const real = await vi.importActual<typeof import('@/lib/dispatch')>('@/lib/dispatch')
+    expect(await defaultDriverColumns(svc({ data: [], error: null }))).toEqual({ ...real.DEFAULT_DRIVER })
+  })
+
+  test('a guest reads what is not known yet as to be confirmed, never as a blank', async () => {
+    const real = await vi.importActual<typeof import('@/lib/dispatch')>('@/lib/dispatch')
+    const stamped = {
+      id: 'abcd1234-6c73-444e-83c6-1f79f15a59d1', status: 'paid', booking_type: 'transfer', first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com', phone: '+1 555 0100',
+      subtotal: 100, booking_fee: 20, total_paid: 120, dispatch: {} as Record<string, string>, ...real.DEFAULT_DRIVER,
+      booking_items: [{ item_type: 'transfer', airport: 'NAS', zone: 'NAS:paradise-island', hotel: 'The Coral at Atlantis', trip_type: 'round_trip', passengers: 2, arrival_at: '2099-12-03T16:06:00+00:00', arrival_flight: 'AA1234', departure_at: '2099-12-07T13:00:00+00:00' }],
+    }
+    const toGuest = msgCustomerConfirmation(stamped)
+    for (const line of ['Driver: Jermaine', 'Vehicle: (to be confirmed)', 'Plate: (to be confirmed)', `Driver WhatsApp: ${real.DEFAULT_DRIVER?.driver_phone}`]) expect(toGuest).toContain(line)
+    expect(toGuest).not.toMatch(/^(Vehicle|Plate): *$/m)
+    // The ride-day email reads an empty vehicle or plate the same way (emails/TransferDayOf).
+    const dayOf = readFileSync('emails/TransferDayOf.tsx', 'utf8')
+    expect(dayOf).toContain("value={driverVehicle || 'Being confirmed'}")
+    expect(dayOf).toContain("value={driverPlate || 'Being confirmed'}")
+  })
+})
+
+describe('when nobody is the default driver (as before Dec 24 2026, or should it be taken out)', () => {
+  beforeEach(() => { dd.mode = 'none' })
 
   test('nothing is read and nothing is stamped, whatever is saved in the roster', async () => {
     for (const s of [svc({ data: [row()], error: null }), svc({ data: null, error: { message: 'down' } }), svc(null, { throwOnFrom: true })]) {

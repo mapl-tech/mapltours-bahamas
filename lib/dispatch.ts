@@ -92,29 +92,36 @@ export function endOfPlace(place: string | null | undefined): 'hotel' | 'port' {
 }
 
 /**
- * The driver every paid ride starts with, or null: none. Null on this site,
- * because nobody has been confirmed to drive every ride yet. A name, a number
- * or a vehicle typed here reaches a guest as the person who is meeting them,
- * so a guess here is worse than nothing.
+ * The driver every paid ride starts with: Jermaine, our ride partner, who runs
+ * the rides (owner, Dec 24 2026: "Jermaine needs to automatically be
+ * assigned", then "Jermaine would be the fleet manager"). His sign-in address
+ * is DRIVER_ALLOWED_EMAILS, kept out of the code because the repository is
+ * public; it opens the driver portal to him as a fleet manager, where he can
+ * hand any ride to another of his drivers.
  *
- * While it is null a paid ride carries no driver until dispatch names one, and
- * nobody is skipped for it: the webhook and both checkouts stamp nothing and
- * send the guest's confirmation and the partner's alert as ever; the bookings
- * list, the dispatch console and the driver portal say "No driver yet"; the
- * guest reads that the driver's details follow.
+ * A name, a number or a vehicle here reaches a guest as the person meeting
+ * them, so nothing here is a guess. The number is the one his own page
+ * publishes (docs/partners/jermaine-site.json), which three guests' Google
+ * reviews say reached him on WhatsApp, as the ride-day email offers it. His
+ * vehicle and plate are not known, so they are empty, which the guest reads as
+ * "Being confirmed" (emails/TransferDayOf). Once he is saved on /admin/drivers,
+ * or saves himself in the portal, under this name with his WhatsApp number,
+ * vehicle, colour and plate, those saved details are what each ride is stamped
+ * with, as they stand when it is paid (lib/default-driver); these are used only
+ * when the saved driver cannot be read.
  *
- * To set one, the day the owner names somebody:
- *   1. add them on /admin/drivers with their WhatsApp number, vehicle, colour
- *      and plate (those saved details are what each ride is stamped with, as
- *      they stand when it is paid: lib/default-driver);
- *   2. put the same name and number here, with driver_vehicle as a booking
- *      stores it ("Toyota HiAce, white", lib/drivers bookingVehicle) and the
- *      plate. These are used only when the saved driver cannot be read, and an
- *      empty string is read by the guest as "Being confirmed".
+ * This is the one place his name and number reach a guest: as their driver's,
+ * as the Dominican Republic site stamps its partner's fleet manager. His
+ * company, his page and his inbox are still never shown (no-sister-copy.spec).
  * Dispatch can still name another driver on any ride. tests/unit/default-driver.spec.ts
  * holds both states.
  */
-export const DEFAULT_DRIVER: { driver_name: string; driver_phone: string; driver_vehicle: string; driver_plate: string } | null = null
+export const DEFAULT_DRIVER: { driver_name: string; driver_phone: string; driver_vehicle: string; driver_plate: string } | null = {
+  driver_name: 'Jermaine',
+  driver_phone: '+1 242 425 1789',
+  driver_vehicle: '',
+  driver_plate: '',
+}
 
 /**
  * Where the day-of email records that it went before anybody had been named
@@ -347,10 +354,12 @@ export function msgCustomerConfirmation(b: Bk): string {
     departureOnly
       ? `Your driver will pick you up ${endWord(leg.zone) === 'port' ? 'outside the port' : 'at your hotel'} and take you to ${airportLabel(leg.airport)}.`
       : 'Your driver will be waiting at arrivals with your name.',
-    `Driver: ${b.driver_name ?? '(to be confirmed)'}`,
-    `Vehicle: ${b.driver_vehicle ?? '(to be confirmed)'}`,
-    `Plate: ${b.driver_plate ?? '(to be confirmed)'}`,
-    `Driver WhatsApp: ${b.driver_phone ?? '(to be confirmed)'}`,
+    // An empty detail is one not known yet, as the default driver's vehicle and plate are until he saves them
+    // (DEFAULT_DRIVER above): it reads as to be confirmed, never as a blank.
+    `Driver: ${b.driver_name || '(to be confirmed)'}`,
+    `Vehicle: ${b.driver_vehicle || '(to be confirmed)'}`,
+    `Plate: ${b.driver_plate || '(to be confirmed)'}`,
+    `Driver WhatsApp: ${b.driver_phone || '(to be confirmed)'}`,
     '',
     departureOnly
       ? `If you have any difficulty finding your driver, contact ${BRAND} at ${CONTACT_EMAIL} right away.`

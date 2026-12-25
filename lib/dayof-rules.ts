@@ -38,8 +38,9 @@ export function isDue(legIso: string, nowMs: number): boolean {
 }
 
 /**
- * How long the day-of email waits for somebody to be named to drive. A new ride carries nobody on this site
- * (lib/dispatch DEFAULT_DRIVER is null), so one whose driver is never recorded would otherwise get no day-of email at
+ * How long the day-of email waits for somebody to be named to drive. A new ride is stamped with the default driver
+ * (lib/dispatch DEFAULT_DRIVER, Jermaine since Dec 24 2026), but dispatch can clear it, a ride paid before then carried
+ * nobody, and the site ran without one; a ride whose driver is never recorded would otherwise get no day-of email at
  * all, and the guest's last word from us would be a confirmation weeks old.
  */
 export const NO_DRIVER_WAIT_HOURS = 6

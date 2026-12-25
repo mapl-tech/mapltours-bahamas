@@ -138,6 +138,16 @@ describe('no sister site\'s copy ships here', () => {
 const OTHERS_INBOX = /collinsadventuretours|contact@mapltours\.com|contact@mapltoursdr\.com/i
 /** Our partner's own page, phone and inbox: no file that ships holds them, comments included. He is asked by the owner, not by the site. */
 const PARTNERS_OWN = /jermainestaxiandtours\.com(?!\/(?:home|taxi_fares))|425[ -]?1789/i
+/**
+ * The one place his first name and number ship: lib/dispatch DEFAULT_DRIVER, the driver every paid ride is stamped
+ * with until he or dispatch names another (owner, Dec 24 2026: "Jermaine needs to automatically be assigned", then
+ * "Jermaine would be the fleet manager"). A guest reads them as their driver's name and WhatsApp, as the Dominican
+ * Republic site stamps its partner's fleet manager. That literal is taken out of lib/dispatch.ts before the scans
+ * below, and nothing else: his company, his page and his inbox still fail anywhere.
+ */
+const DRIVER_FILE = 'lib/dispatch.ts'
+const DEFAULT_DRIVER_LITERAL = /export const DEFAULT_DRIVER\b[^=]*=\s*\{[^}]*\}/
+const scanned = (file: string, text: string): string => (rel(file) === DRIVER_FILE ? text.replace(DEFAULT_DRIVER_LITERAL, '') : text)
 /** Every personal Gmail address in a text. A fresh expression each call: a shared global one keeps its place. */
 const personalInboxes = (text: string): string[] => text.match(/[A-Z0-9._%+-]+@(?:gmail|googlemail)\.com\b/gi) ?? []
 
@@ -146,16 +156,27 @@ describe('no inbox and no contact but this site\'s own ships in the source', () 
     expect(files.filter((f) => OTHERS_INBOX.test(fs.readFileSync(f, 'utf8'))).map(rel)).toEqual([])
   })
 
-  test('our partner\'s phone and inbox are nowhere, comments included', () => {
-    expect(files.filter((f) => PARTNERS_OWN.test(fs.readFileSync(f, 'utf8'))).map(rel)).toEqual([])
+  test('our partner\'s phone and inbox are nowhere, comments included, but in his entry as every ride\'s driver', () => {
+    expect(files.filter((f) => PARTNERS_OWN.test(scanned(f, fs.readFileSync(f, 'utf8')))).map(rel)).toEqual([])
   })
 
-  test('our partner is never named in what runs: only in comments, and in the data his rates are recorded in', () => {
-    // "our local partner", "your driver": the family never names an operator to a guest (docs/partners holds who he is).
+  test('that entry is the default driver, his first name and published number, and holds nothing else of his', () => {
+    const src = fs.readFileSync(path.join(ROOT, DRIVER_FILE), 'utf8')
+    const entry = src.match(DEFAULT_DRIVER_LITERAL)?.[0] ?? ''
+    expect(entry).toContain("driver_name: 'Jermaine'")
+    expect(entry).toContain("driver_phone: '+1 242 425 1789'")
+    expect(entry).not.toMatch(/jermainestaxi|jermaine'?s taxi|@/i)
+    // Taken out once, the file holds no other trace of him in what runs.
+    expect(copyOf(path.join(ROOT, DRIVER_FILE)).replace(DEFAULT_DRIVER_LITERAL, '')).not.toMatch(/\bjermaine\b|425[ -]?1789/i)
+  })
+
+  test('our partner is never named in what runs: only in comments, the data his rates are recorded in, and his entry as every ride\'s driver', () => {
+    // "our local partner", "your driver": the family never names an operator to a guest (docs/partners holds who he is),
+    // only the person driving them, which since Dec 24 2026 is him unless he names another (DEFAULT_DRIVER_LITERAL above).
     // The fare card says whose fares it carries, as the records beside it do; no page prints that field.
     const RECORDS = new Set(['lib/partner-status.json', 'lib/partner-media.json', 'lib/ride-card.meta.json', 'lib/ride-card.json'])
     const named = files.filter((f) => !RECORDS.has(rel(f))).flatMap((f) => {
-      const hits = copyOf(f).match(/\bjermaine\b|jermaine'?s taxi|jermainestaxi/gi) ?? []
+      const hits = scanned(f, copyOf(f)).match(/\bjermaine\b|jermaine'?s taxi|jermainestaxi/gi) ?? []
       return hits.length ? [`${rel(f)}: ${hits.length}`] : []
     })
     expect(named).toEqual([])

@@ -8,8 +8,8 @@ import { sendEmail } from '../../lib/email/send'
 import { wallIso } from '../../lib/local-time'
 
 /**
- * A ride nobody has been named to drive. No driver is stamped on a new ride on this site (lib/dispatch DEFAULT_DRIVER
- * is null), and the day-of email used to wait for one for ever: a guest whose driver was never recorded got nothing on
+ * A ride nobody has been named to drive: one paid before the default driver (lib/dispatch DEFAULT_DRIVER, Jermaine
+ * since Dec 24 2026), or cleared by dispatch. The day-of email used to wait for one for ever: a guest whose driver was never recorded got nothing on
  * the day. It now waits until the ride is six hours away (or 8 PM the evening before an early one), then goes as it is,
  * says we are confirming who drives, and records that it named nobody, so the dispatch desk is asked for a driver update
  * and that update introduces the driver instead of saying it replaces one.

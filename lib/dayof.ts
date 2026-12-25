@@ -61,9 +61,10 @@ const hasDriver = (b: Bk) => !!(b.driver_name && b.driver_phone)
  * Why this booking+leg cannot be mailed, or null if it can.
  *
  * The email waits for the driver's name and number, because telling a guest
- * who is meeting them is what it is for. It does not wait for ever: nobody is
- * stamped on a new ride here (lib/dispatch DEFAULT_DRIVER), so a ride whose
- * driver is never recorded would get no email on the day at all. Close to the
+ * who is meeting them is what it is for. It does not wait for ever: a ride can
+ * carry nobody (paid before the default driver, lib/dispatch DEFAULT_DRIVER, or
+ * cleared by dispatch), and a ride whose driver is never recorded would get no
+ * email on the day at all. Close to the
  * ride (lib/dayof-rules sendsWithoutDriver) it goes as it is, with the time,
  * the place and how to reach a person, and says we are confirming who drives.
  */

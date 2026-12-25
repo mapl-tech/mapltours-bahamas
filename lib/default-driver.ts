@@ -21,7 +21,7 @@ export type DriverColumns = { driver_name: string; driver_phone: string; driver_
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function defaultDriverColumns(svc: any): Promise<DriverColumns | null> {
-  // No default driver on this site (lib/dispatch DEFAULT_DRIVER): nothing is stamped, nothing is read.
+  // No default driver (lib/dispatch DEFAULT_DRIVER null): nothing is stamped, nothing is read.
   if (!DEFAULT_DRIVER) return null
   const fallback: DriverColumns = { ...DEFAULT_DRIVER }
   try {

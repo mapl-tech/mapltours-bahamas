@@ -31,8 +31,8 @@ const db = vi.hoisted(() => ({
   afterEdit: null as null | (() => void),
 }))
 
-// This site has no default driver yet (lib/dispatch DEFAULT_DRIVER is null: dispatch names each one).
-// The rule for the day it has one is held here with a made-up driver.
+// This site's default driver is Jermaine, our partner and fleet manager (lib/dispatch DEFAULT_DRIVER, since Dec 24 2026).
+// The rule is also held here with a made-up driver.
 const dd = vi.hoisted(() => ({
   synthetic: { driver_name: 'Andre Smith', driver_phone: '+1 242 555 0123', driver_vehicle: 'Toyota HiAce, silver', driver_plate: 'TN 123' },
   useSynthetic: false,
@@ -605,12 +605,16 @@ describe('new rides after an edit', () => {
     })
   })
 
-  test('this site has no default driver: an edit to the roster stamps nobody on the next paid ride', async () => {
+  test("this site: Jermaine's own row, as he or the office last saved it, is what the next paid ride is stamped with", async () => {
+    // The real constant (lib/dispatch DEFAULT_DRIVER): the fleet manager's row is his, under the name it holds.
     const real = await vi.importActual<typeof import('@/lib/dispatch')>('@/lib/dispatch')
-    expect(real.DEFAULT_DRIVER).toBeNull()
+    expect(real.DEFAULT_DRIVER?.driver_name).toBe('Jermaine')
+    Object.assign(db.tables.drivers[2], { name: 'Jermaine', whatsapp: '+1 242 555 0104', vehicle: 'Toyota HiAce', colour: 'white', plate: 'TN 100', email: 'lee@example.com' })
     const { commit } = await planThenCommit(fleetPATCH, { id: LEE, ...fields(lee()), plate: 'SD 1' })
     expect(commit.status).toBe(200)
     const svc = (await import('@/lib/supabase/service')).createServiceClient()
-    expect(await defaultDriverColumns(svc)).toBeNull()
+    expect(await defaultDriverColumns(svc)).toEqual({
+      driver_name: 'Jermaine', driver_phone: '+1 242 555 0104', driver_vehicle: 'Toyota HiAce, white', driver_plate: 'SD 1',
+    })
   })
 })

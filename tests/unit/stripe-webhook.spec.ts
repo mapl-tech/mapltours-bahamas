@@ -77,9 +77,8 @@ const db = vi.hoisted(() => ({
   failUpdate: null as string | null,
 }))
 
-// This site has no default driver (lib/dispatch DEFAULT_DRIVER is null until the owner names one), so a
-// paid ride is stamped with nothing. The stamping rules for the day it has one are still held below, with a
-// made-up driver.
+// This site's default driver is Jermaine, our partner and fleet manager (lib/dispatch DEFAULT_DRIVER, since
+// Dec 24 2026), so a paid ride is stamped with him. The stamping rules are also held below with a made-up driver.
 const dd = vi.hoisted(() => ({
   synthetic: { driver_name: 'Andre Rolle', driver_phone: '+1 242 555 0123', driver_vehicle: 'Toyota HiAce, silver', driver_plate: 'TX 0123' },
   useSynthetic: false,
@@ -355,9 +354,9 @@ describe('stripe webhook: payment_intent.succeeded', () => {
     // Everything that must happen once, happened once.
     expect(state.timeline.filter((t) => t.endsWith(':start'))).toEqual(expect.arrayContaining(['ga4:start', 'meta:start']))
     expect(state.timeline.filter((t) => t.endsWith(':start'))).toHaveLength(2)
-    // No default driver on this site (lib/dispatch): neither delivery names one.
-    expect(db.writes.filter((w) => w.table === 'bookings' && 'driver_name' in w.patch)).toHaveLength(0)
-    expect(booking().driver_name).toBeNull()
+    // The default driver (lib/dispatch, Jermaine) is stamped once, by the delivery that flipped it to paid.
+    expect(db.writes.filter((w) => w.table === 'bookings' && 'driver_name' in w.patch)).toHaveLength(1)
+    expect(booking().driver_name).toBe('Jermaine')
     expect(guestConfirmations()).toHaveLength(1)
     expect(operatorAlerts()).toHaveLength(1)
     expect(opsAlerts()).toHaveLength(0)
@@ -1000,19 +999,28 @@ describe('stripe webhook: the default driver', () => {
     expect(booking()).toMatchObject({ status: 'paid', ...dd.synthetic })
   })
 
-  it('this site stamps nobody on a paid ride, whoever is in the roster, and still sends both emails', async () => {
+  it('this site stamps Jermaine on a paid ride, as saved in the roster once he is, and still sends both emails', async () => {
     dd.useSynthetic = false
     const real = await vi.importActual<typeof import('@/lib/dispatch')>('@/lib/dispatch')
-    expect(real.DEFAULT_DRIVER).toBeNull()
+    expect(real.DEFAULT_DRIVER?.driver_name).toBe('Jermaine')
+    // Not yet saved in the roster (another driver is): the constant, his published number, vehicle and plate to be confirmed.
     seedBooking({ booking_type: 'transfer' })
     db.tables.drivers = [{ id: 'd1', name: 'Andre Rolle', whatsapp: '+1 242 555 0177', vehicle: 'Toyota Voxy', colour: 'white', plate: 'PX 0001', active: true }]
     const res = await POST(delivery('payment_intent.succeeded', intent('pi_current')))
     expect(res.status).toBe(200)
-    expect(booking()).toMatchObject({ status: 'paid', driver_name: null, driver_phone: null })
-    expect(booking().driver_vehicle ?? null).toBeNull()
-    expect(booking().driver_plate ?? null).toBeNull()
-    // Nobody is looked up for it either: dispatch names the driver.
-    expect(db.froms).not.toContain('drivers')
+    expect(booking()).toMatchObject({ status: 'paid', ...real.DEFAULT_DRIVER })
+    expect(db.froms).toContain('drivers')
+    expect(guestConfirmations()).toHaveLength(1)
+    expect(operatorAlerts()).toHaveLength(1)
+  })
+
+  it('once Jermaine is saved in the roster, a paid ride carries his saved van and plate', async () => {
+    dd.useSynthetic = false
+    seedBooking({ booking_type: 'transfer' })
+    db.tables.drivers = [{ id: 'd1', name: 'Jermaine', whatsapp: '+1 242 555 0177', vehicle: 'Toyota Voxy', colour: 'white', plate: 'PX 0001', active: true }]
+    const res = await POST(delivery('payment_intent.succeeded', intent('pi_current')))
+    expect(res.status).toBe(200)
+    expect(booking()).toMatchObject({ status: 'paid', driver_name: 'Jermaine', driver_phone: '+1 242 555 0177', driver_vehicle: 'Toyota Voxy, white', driver_plate: 'PX 0001' })
     expect(guestConfirmations()).toHaveLength(1)
     expect(operatorAlerts()).toHaveLength(1)
   })
